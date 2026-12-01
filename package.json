@@ -4,5 +4,5 @@
   "private": true,
   "description": "PairedX — a source-linked AI reading workspace (static frontend + Vercel serverless AI proxy)",
   "license": "AGPL-3.0-only",
-  "engines": { "node": "20.x" }
+  "engines": { "node": "26.x" }
 }
