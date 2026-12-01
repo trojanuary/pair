@@ -2679,6 +2679,22 @@ function importNotesJSON() {
   inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return; try { const n = applyNotesJSON(JSON.parse(await f.text()), state.ui.activeDoc); toast(n + ' note' + (n === 1 ? '' : 's') + ' imported.'); } catch (e) { toast('Could not read that JSON: ' + (e.message || e), 'err'); } };
   inp.click();
 }
+async function shareAsset(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error('Could not load ' + path + ' for sharing.');
+  return response;
+}
+async function shareDesignCSS() {
+  const css = await (await shareAsset('/assets/ds.css')).text();
+  const fontURL = /url\((['"]?)(fonts\/[\w.-]+\.woff2)\1\)/g;
+  const fonts = new Map();
+  await Promise.all(Array.from(css.matchAll(fontURL), async ([reference, , path]) => {
+    const response = await shareAsset('/assets/' + path);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    fonts.set(reference, 'url(data:font/woff2;base64,' + bytesToB64(bytes) + ')');
+  }));
+  return css.replace(fontURL, reference => fonts.get(reference));
+}
 // Notes for the self-contained export: like docNotesJSON, but with any images that were offloaded
 // to IndexedDB ("@idb") re-inlined as data URLs, so the shared file is truly standalone.
 async function notesJSONForExport(docId) {
@@ -2694,19 +2710,20 @@ async function notesJSONForExport(docId) {
    PDF.js, styles, and app code inlined, plus the PDF bytes and notes
    embedded as a read-only "bundle". Opens anywhere with no server — a portable annotated paper
    with working math, connectors, highlights, and captured figures. */
-async function exportSelfContainedHTML(docId) {
+async function exportSelfContainedHTML(docId, saveFile = saveAsFile) {
   docId = docId || state.ui.activeDoc;
   const doc = state.docs.find(d => d.id === docId) || activeDoc();
   toast('Building shareable file…');
   try {
     const bytes = await loadDocBytes(docId);
     if (!bytes) { toast('Could not read the PDF for this document.', 'err'); return; }
-    const [shell, css, pdfjs, worker, appjs] = await Promise.all([
-      fetch('/app.html').then(r => r.text()),
-      fetch('/src/styles.css').then(r => r.text()),
-      fetch('/vendor/pdf.min.js').then(r => r.text()),
-      fetch('/vendor/pdf.worker.b64.js').then(r => r.text()),
-      fetch('/src/app.js').then(r => r.text()),
+    const [shell, design, css, pdfjs, worker, appjs] = await Promise.all([
+      shareAsset('/app.html').then(r => r.text()),
+      shareDesignCSS(),
+      shareAsset('/src/styles.css').then(r => r.text()),
+      shareAsset('/vendor/pdf.min.js').then(r => r.text()),
+      shareAsset('/vendor/pdf.worker.b64.js').then(r => r.text()),
+      shareAsset('/src/app.js').then(r => r.text()),
     ]);
     const notes = await notesJSONForExport(docId);
     const bundle = { readOnly: true, name: doc.name, sha: doc.sha || null, pdfB64: bytesToB64(bytes), notes };
@@ -2721,6 +2738,8 @@ async function exportSelfContainedHTML(docId) {
     // Use function replacements so "$" in the inlined code/base64 is inserted verbatim (a plain
     // string replacement would treat "$&", "$1", etc. as substitution patterns and corrupt the code).
     const put = (re, out) => { html = html.replace(re, () => out); };
+    put(/<link rel="(?:preload|preconnect)"[^>]*>\s*/g, '');
+    put(/<link\b[^>]*href="\/assets\/ds\.css"[^>]*>/, '<style>\n' + design + '\n</style>');
     put(/<link\b[^>]*href="\/src\/styles\.css"[^>]*>/, '<style>\n' + css + '\n</style>');
     put(/<script src="\/vendor\/pdf\.min\.js"><\/script>/, '<script>\n' + inlineJs(pdfjs) + '\n</script>');
     put(/<script src="\/vendor\/pdf\.worker\.b64\.js"><\/script>/, '<script>\n' + worker + '\n</script>');
@@ -2733,7 +2752,7 @@ async function exportSelfContainedHTML(docId) {
     const fname = base + '.annotated.html';
     const sizeMB = (html.length / 1048576).toFixed(1);
     // Save As so the user chooses where the shared file lands; fall back to a download where unsupported.
-    const r = await saveAsFile(fname, html, { desc: 'Annotated paper (HTML)', map: { 'text/html': ['.html'] } });
+    const r = await saveFile(fname, html, { desc: 'Annotated paper (HTML)', map: { 'text/html': ['.html'] } });
     if (r.status === 'saved') { toast('Saved ' + r.name + ' — ' + sizeMB + ' MB, opens anywhere.'); return; }
     if (r.status === 'cancelled') return;                     // dialog dismissed → export nothing
     const blob = new Blob([html], { type: 'text/html' });
@@ -2769,7 +2788,6 @@ function injectNotesButtons() {
   const IMPORT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M2 15h10"/><path d="m9 18 3-3-3-3"/></svg>';
   const PDF = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h8l6 6v14H6z"/><path d="M14 2v6h6"/><rect x="5" y="12.5" width="14" height="7" rx="1.5" fill="currentColor" stroke="none"/><text x="12" y="18" font-size="5.4" font-weight="700" text-anchor="middle" fill="#fff" stroke="none" font-family="Arial,Helvetica,sans-serif">PDF</text></svg>';
   const TRASH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
-  // (Share-as-HTML now lives on the left sidebar, next to New — see #btnShareHtml wiring in wire().)
   mk('btnSaveNotes', fb, 'Save notes (JSON; auto-saves to your folder when one is set)', SAVE, () => saveNotesNow());
   mk('btnImportNotes', fb, 'Import notes from a JSON file', IMPORT, () => importNotesJSON());
   mk('btnExportPdf', fb, 'Export annotations to PDF', PDF, () => openExport());
@@ -3535,6 +3553,7 @@ async function boot() {
   // can draw on the whole document (not just visited pages).
   if (desktop) await desktop.start({
     openPdfFile, current: () => state.docs.find(d => d.id === state.ui.activeDoc && !d.trashed), bytes: loadDocBytes, notes: notesJSONForExport, toast,
+    shareHTML: exportSelfContainedHTML,
     didSave() { save(); renderTree(); flashSaved(); },
   });
   if (pdfOk) setTimeout(() => { for (let n = 1; n <= numPages; n++) ensurePageText(n).catch(() => {}); detectAndOfferOcr(bootDoc); }, 1200);

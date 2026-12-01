@@ -112,6 +112,17 @@ else {
       const result = await dialog.showSaveDialog(window, { title: 'Save PDF As', defaultPath, filters: pdfFilter, properties: ['showOverwriteConfirmation'] });
       return result.canceled ? null : result.filePath;
     })));
+    handle('share-html', (name, html) => serialize(async () => {
+      const { canceled, filePath } = await dialog.showSaveDialog(window, {
+        title: 'Share as HTML', defaultPath: path.basename(name),
+        filters: [{ name: 'Annotated paper (HTML)', extensions: ['html'] }],
+        properties: ['showOverwriteConfirmation'],
+      });
+      if (canceled) return { status: 'cancelled' };
+      if (path.extname(filePath).toLowerCase() !== '.html') throw new Error('Choose a filename ending in .html.');
+      await replaceFile(filePath, html);
+      return { status: 'saved', name: path.basename(filePath) };
+    }));
     handle('read-keys', async () => {
       const saved = await readOptional(keyFile);
       return saved ? JSON.parse(safeStorage.decryptString(saved)) : { openrouter: '', compat: '' };
@@ -128,6 +139,8 @@ else {
         { label: 'Open PDF…', accelerator: 'CmdOrCtrl+O', click: pickPDF },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('save-as') },
+        { type: 'separator' },
+        { label: 'Share as HTML…', click: () => send('share-html') },
         { type: 'separator' }, { role: 'close' },
       ] }, { role: 'editMenu' }, { role: 'windowMenu' },
     ];

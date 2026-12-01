@@ -111,6 +111,44 @@ async function write(app, page) {
   assert.ok(mark.messages.some(m => m.text === richAnswer));
   assert.match(saved.annotations.find(n => n.source_type === 'screenshot').screenshot, /^data:image\/png;base64,/);
   await page.screenshot({ path: path.join(fixture, 'saved.png') });
+  await checkHTMLShare(app, page);
+}
+
+async function checkHTMLShare(app, page) {
+  assert.equal(await page.locator('#btnShareHtml').count(), 0);
+  const file = path.join(fixture, 'Shared paper.html');
+  const savedPDF = await fs.readFile(original);
+  await app.evaluate(({ Menu, dialog }, destination) => {
+    const previous = dialog.showSaveDialog;
+    dialog.showSaveDialog = async (_window, options) => {
+      dialog.showSaveDialog = previous;
+      if (options.defaultPath !== 'BERT.annotated.html') throw new Error('Unexpected HTML export name');
+      return { canceled: false, filePath: destination };
+    };
+    const fileMenu = Menu.getApplicationMenu().items.find(item => item.label === 'File');
+    fileMenu.submenu.items.find(item => item.label === 'Share as HTML…').click();
+  }, file);
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved Shared paper.html' }).waitFor();
+  assert.deepEqual(await fs.readFile(original), savedPDF);
+
+  const [shared] = await Promise.all([
+    app.waitForEvent('window'),
+    app.evaluate(({ BrowserWindow }, filename) => {
+      const viewer = new BrowserWindow({ width: 1420, height: 920 });
+      return viewer.loadFile(filename);
+    }, file),
+  ]);
+  await shared.locator('#roBanner').waitFor();
+  await shared.locator('#contPages .pg[data-page="1"] .textLayer span').first().waitFor();
+  assert.equal(await shared.locator('#pageTotal').innerText(), '/ 16');
+  assert.equal(await shared.locator('#notesList .card').count(), 2);
+  const highlight = shared.locator('#contPages .hl-rect.text').first();
+  assert.notEqual(await highlight.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+  await shared.locator('.card.k-ai').click();
+  await shared.getByText(question, { exact: false }).first().waitFor();
+  await shared.getByText(answer, { exact: false }).first().waitFor();
+  await shared.locator('.card.k-shot').click();
+  await shared.locator('.card.sel img[src^="data:image/"]').first().waitFor();
 }
 async function read(app, page) {
   await fs.copyFile(original, renamed);

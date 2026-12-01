@@ -2,6 +2,8 @@
 
 Open a PDF from Finder, the sidebar, or **File → Open PDF**. Use **⌘S** to save the paper and its notes together. **⇧⌘S** saves a copy. The bundled BERT sample asks for a destination on its first save.
 
+Choose **File → Share as HTML…** to export a read-only copy of the paper and its notes that someone can open in a browser.
+
 ## Run locally
 
 Use Node.js 22.12 or newer. Run these commands from the repository root.

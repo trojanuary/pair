@@ -2,6 +2,7 @@
 (() => {
   const files = window.pairedxFiles;
   if (!files) return;
+  document.getElementById('btnShareHtml')?.remove();
   let reader;
   let pending = Promise.resolve();
   function run(work) {
@@ -43,6 +44,11 @@
       files.onCommand((action, value) => run(async () => {
         if (action === 'error') return reader.toast(value, 'err');
         if (action === 'open') return reader.openPdfFile(new File([value.bytes], value.name, { type: 'application/pdf' }), value);
+        if (action === 'share-html') {
+          const doc = reader.current();
+          if (!doc) return reader.toast('Open a PDF to share it.');
+          return reader.shareHTML(doc.id, files.saveHTML);
+        }
         if (action === 'save' || action === 'save-as') await save(action === 'save-as');
       }));
       return files.ready();
