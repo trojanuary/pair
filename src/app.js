@@ -216,7 +216,7 @@ async function switchDoc(id, reload = false) {
   await loadOcrStore(doc.sha);   // load any saved OCR for this PDF before the first render uses its text layer
   try { await initPdf(bytes); } catch (e) { showReaderFallback('Could not open “' + doc.name + '” — it may not be a valid PDF.'); return; }
   render(); drawHighlights(); drawPins();
-  setTimeout(() => { for (let n = 1; n <= numPages; n++) ensurePageText(n).catch(() => {}); detectAndOfferOcr(doc); }, 500);
+  prepareDocumentText(doc, 500);
 }
 async function openPdfFile(f, nativeFile) {
   if (!f) return null;
@@ -505,10 +505,15 @@ function contHost(create) {
   if (!h && create) { h = el('<div id="contPages"></div>'); $('#rdScroll').insertBefore(h, $('#pageWrap')); }
   return h;
 }
-async function renderInto(n, pg) {
-  if (!pdfDoc || !pg || pg._rendering) return; pg._rendering = true;
+function renderInto(n, pg) {
+  if (!pdfDoc || !pg?.isConnected || pg._rendered) return;
+  if (!pg._rendering) pg._rendering = paintContinuousPage(n, pg).finally(() => { pg._rendering = null; });
+  return pg._rendering;
+}
+async function paintContinuousPage(n, pg) {
+  const source = pdfDoc;
   try {
-    const page = await pdfDoc.getPage(n);
+    const page = await source.getPage(n);
     const vp = page.getViewport({ scale: state.ui.zoom });
     const canvas = pg.querySelector('canvas'), ctx = canvas.getContext('2d');
     canvas.width = Math.floor(vp.width * outputScale); canvas.height = Math.floor(vp.height * outputScale);
@@ -518,21 +523,24 @@ async function renderInto(n, pg) {
     const tl = pg.querySelector('.textLayer'); tl.innerHTML = ''; tl.style.width = vp.width + 'px'; tl.style.height = vp.height + 'px'; tl.style.setProperty('--scale-factor', state.ui.zoom);
     const tc = await page.getTextContent();
     await pdfjsLib.renderTextLayer({ textContent: tc, container: tl, viewport: vp, textDivs: [] }).promise;
+    if (!pg.isConnected || pdfDoc !== source) return;
     pageTextCache[n] = { text: tc.items.map(i => i.str).join(' '), items: tc.items, vp };
     applyOcrLayer(tl, vp, n);   // scanned page we've OCR'd -> lay in the selectable OCR text layer
     pg._vp = vp; pg._rendered = true;
-    drawHighlights(); drawPins();
-  } catch (e) { /* leave placeholder */ } finally { pg._rendering = false; }
+    const target = [continuousPageTarget(pg)];
+    drawHighlights(target); drawPins(target);
+  } catch (e) { /* leave placeholder */ }
 }
 async function buildContinuous() {
   if (!pdfDoc) return;
   const _pw = $('#pageWrap'); if (_pw) _pw.style.display = 'none';
   const _fb = $('#readerFallback'); if (_fb) _fb.remove();
   const host = contHost(true); host.innerHTML = ''; if (_contIO) { _contIO.disconnect(); _contIO = null; }
-  const est = viewport ? viewport.height : 900;
+  const estimate = viewport?.clone({ scale: state.ui.zoom });
   for (let n = 1; n <= numPages; n++) {
     const pg = el(`<div class="pg" data-page="${n}"><canvas></canvas><div class="textLayer"></div><div class="overlay"></div><div class="overlay pins"></div></div>`);
-    pg.style.minHeight = est + 'px';
+    pg.style.minHeight = (estimate?.height || 900) + 'px';
+    if (estimate) pg.style.width = estimate.width + 'px';
     host.appendChild(pg);
   }
   _contIO = new IntersectionObserver(ents => ents.forEach(e => { if (e.isIntersecting && !e.target._rendered) renderInto(+e.target.dataset.page, e.target); }),
@@ -572,10 +580,23 @@ async function scrollToAnnotation(a) {
   drawPins(); requestAnimationFrame(drawConnector);
 }
 function currentContinuousPage() {
-  const rd = $('#rdScroll'); if (!rd) return state.ui.page; const mid = rd.getBoundingClientRect().top + rd.clientHeight * 0.35;
-  let best = state.ui.page, bestD = Infinity;
-  $$('#contPages .pg').forEach(pg => { const r = pg.getBoundingClientRect(); const d = Math.abs(r.top - mid); if (r.bottom > rd.getBoundingClientRect().top && d < bestD) { bestD = d; best = +pg.dataset.page; } });
-  return best;
+  const rd = $('#rdScroll'), pages = contHost()?.children;
+  if (!pages?.length) return state.ui.page;
+  const top = rd.getBoundingClientRect().top, mid = top + rd.clientHeight * 0.35;
+  // Pages are stacked in document order, including placeholders with estimated heights.
+  // Find the first page starting at or below the reading position, then compare its neighbor.
+  let lo = 0, hi = pages.length - 1;
+  while (lo < hi) {
+    const i = Math.floor((lo + hi) / 2);
+    if (pages[i].getBoundingClientRect().top < mid) lo = i + 1;
+    else hi = i;
+  }
+  const next = pages[lo], prev = pages[lo - 1];
+  if (prev) {
+    const r = prev.getBoundingClientRect();
+    if (r.bottom > top && mid - r.top <= Math.abs(next.getBoundingClientRect().top - mid)) return +prev.dataset.page;
+  }
+  return +next.dataset.page;
 }
 async function setContinuous(on) {
   state.ui.continuous = on; save();
@@ -593,13 +614,31 @@ async function gotoPage(n) {
 /* ---------- source resolution (quote -> page/rects) ---------- */
 async function ensurePageText(n) {
   if (pageTextCache[n]) return pageTextCache[n];
-  const page = await pdfDoc.getPage(n);
+  const source = pdfDoc, docId = state.ui.activeDoc, rec = ocrRec(n);
+  const page = await source.getPage(n);
   const vp = page.getViewport({ scale: state.ui.zoom });
-  const rec = ocrRec(n);   // scanned page we've already OCR'd -> use that text, skip the empty native layer
-  if (rec) { pageTextCache[n] = { text: rec.text || '', items: [], vp, ocr: true }; return pageTextCache[n]; }
-  const tc = await page.getTextContent();
-  pageTextCache[n] = { text: tc.items.map(i => i.str).join(' '), items: tc.items, vp };
-  return pageTextCache[n];
+  const items = rec ? [] : (await page.getTextContent()).items;
+  const entry = rec ? { text: rec.text || '', items, vp, ocr: true } : { text: items.map(i => i.str).join(' '), items, vp };
+  if (source === pdfDoc && docId === state.ui.activeDoc) pageTextCache[n] = entry;
+  return entry;
+}
+function prepareDocumentText(doc, delay) {
+  const source = pdfDoc;
+  const isCurrent = () => source === pdfDoc && doc?.id === state.ui.activeDoc;
+  setTimeout(async () => {
+    if (!source || !isCurrent()) return;
+    detectAndOfferOcr(doc);
+    // Leave the worker free for visible pages. Search can still request any page immediately.
+    for (let n = 1; n <= source.numPages && isCurrent(); n++) {
+      if (pageTextCache[n]) continue;
+      await new Promise(resolve => {
+        if (window.requestIdleCallback) window.requestIdleCallback(resolve, { timeout: 300 });
+        else setTimeout(resolve, 16);
+      });
+      if (!isCurrent()) return;
+      try { await ensurePageText(n); } catch {}
+    }
+  }, delay);
 }
 
 /* ---------- OCR for scanned / image-based PDFs (client-side, Tesseract.js) ----------
@@ -739,8 +778,12 @@ async function detectAndOfferOcr(doc) {
   const N = numPages, step = Math.max(1, Math.floor(N / 8)), sample = [];
   for (let n = 1; n <= N && sample.length < 8; n += step) sample.push(n);
   let scanned = 0, checked = 0;
-  for (const n of sample) { try { checked++; if (await pageNeedsOcr(n)) scanned++; } catch (e) {} }
-  if (checked && scanned / checked >= 0.5 && !ocrRunning) showOcrBanner(doc);   // mostly image pages -> looks scanned
+  const source = pdfDoc;
+  for (const n of sample) {
+    if (pdfDoc !== source || state.ui.activeDoc !== doc.id) return;
+    try { checked++; if (await pageNeedsOcr(n)) scanned++; } catch (e) {}
+  }
+  if (pdfDoc === source && state.ui.activeDoc === doc.id && checked && scanned / checked >= 0.5 && !ocrRunning) showOcrBanner(doc);
 }
 // Multiple top-banners (e.g. the OCR prompt + the "open notes file" offer) can be live at once —
 // stack them vertically instead of overlapping at the same fixed top.
@@ -1105,15 +1148,18 @@ function renumber() {
 }
 // The set of on-page render targets for the current mode: single page (#overlay/#pins) or,
 // in continuous mode, every rendered .pg wrapper. Keeps highlights/pins/selection unified.
+function continuousPageTarget(pg) {
+  return { page: +pg.dataset.page, vp: pg._vp, overlay: pg.querySelector('.overlay'), pins: pg.querySelector('.pins') };
+}
 function pageWrappers() {
   if (state.ui.continuous) {
-    return $$('#contPages .pg').filter(pg => pg._vp).map(pg => ({ page: +pg.dataset.page, vp: pg._vp, overlay: pg.querySelector('.overlay'), pins: pg.querySelector('.pins') }));
+    return $$('#contPages .pg').filter(pg => pg._vp).map(continuousPageTarget);
   }
   if (!viewport) return [];
   return [{ page: state.ui.page, vp: viewport, overlay: $('#overlay'), pins: $('#pins') }];
 }
-function drawHighlights() {
-  pageWrappers().forEach(w => {
+function drawHighlights(targets = pageWrappers()) {
+  targets.forEach(w => {
     const ov = w.overlay; if (!ov) return; ov.innerHTML = ''; ov.style.width = w.vp.width + 'px'; ov.style.height = w.vp.height + 'px';
     state.annotations.filter(a => inActiveDoc(a) && a.page === w.page).forEach(a => {
       if (a.source_type === 'free_comment') return;   // point comments show only a pin, no highlight box
@@ -1153,8 +1199,8 @@ function placePin(p, rc, w, dx, dy) {
   t.style.width = Math.hypot(x2 - x1, y2 - y1) + 'px';
   t.style.transform = 'rotate(' + Math.atan2(y2 - y1, x2 - x1) + 'rad)';
 }
-function drawPins() {
-  pageWrappers().forEach(w => {
+function drawPins(targets = pageWrappers()) {
+  targets.forEach(w => {
     const pins = w.pins; if (!pins) return; pins.innerHTML = ''; pins.style.width = w.vp.width + 'px'; pins.style.height = w.vp.height + 'px';
     state.annotations.filter(a => inActiveDoc(a) && a.page === w.page && a.rects && a.rects.length).forEach(a => {
       const rc = a.rects[0];
@@ -1283,40 +1329,49 @@ function trackConnector(ms = 260) {
   setTimeout(draw, 210);
   setTimeout(draw, ms + 40);
 }
-function drawConnector() {
-  const svg = $('#connectors'); if (!svg) return; while (svg.firstChild) svg.removeChild(svg.firstChild);
-  if (state.ui.collapseRight) return;   // notes panel closed -> no visible card to point at, so drop the line
+function visibleConnectorEnds() {
+  if (state.ui.collapseRight) return;
   const a = state.annotations.find(x => x.id === state.ui.activeId);
   if (!a) return;
-  const pin = document.querySelector(`#rdScroll .pin[data-ann="${a.id}"]`);
+  const page = state.ui.continuous ? contHost()?.children[a.page - 1] : $('#pageWrap');
+  if (!page) return;
+  const reader = $('#rdScroll').getBoundingClientRect(), bounds = page.getBoundingClientRect();
+  if (bounds.bottom <= reader.top || bounds.top >= reader.bottom) return;
+  const pin = page.querySelector(`.pin[data-ann="${a.id}"]`);
   const card = $(`.card[data-ann="${a.id}"]`);
   if (!pin || !card) return;
-  const pr = pin.getBoundingClientRect(), cr = card.getBoundingClientRect();
+  const pr = pin.getBoundingClientRect();
+  if (pr.bottom <= reader.top || pr.top >= reader.bottom || pr.right <= reader.left || pr.left >= reader.right) return;
+  const cr = card.getBoundingClientRect();
   // Clip to the notes list's visible band so the line tracks the card as the panel scrolls
   // (and disappears when the card is scrolled out of view behind the header/footer).
   const list = $('#notesList');
   const lb = list ? list.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
   if (cr.bottom < lb.top + 4 || cr.top > lb.bottom - 4) return;   // card fully out of the list viewport
-  const x1 = pr.right, y1 = pr.top + pr.height / 2, x2 = cr.left;
-  const y2 = Math.max(lb.top + 6, Math.min(lb.bottom - 6, cr.top + 22));   // anchor clamped into the visible band
+  return { x1: pr.right, y1: pr.top + pr.height / 2, x2: cr.left,
+    y2: Math.max(lb.top + 6, Math.min(lb.bottom - 6, cr.top + 22)) };
+}
+function drawConnector() {
+  const svg = $('#connectors'); if (!svg) return;
+  const ends = visibleConnectorEnds();
+  if (!ends) { if (svg.firstChild) svg.replaceChildren(); return; }
+  const { x1, y1, x2, y2 } = ends;
   const mx = (x1 + x2) / 2;
-  const NS = 'http://www.w3.org/2000/svg';
-  // Drawn as stacked strokes so the thread reads as glass rather than as a line:
-  // a blurred white glow, a soft light core, the dashed clay hairline, then a
-  // specular sliver riding on top. Only the hairline is dashed — dashing the
-  // glow as well would make it flicker rather than glow.
   const d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
-  for (const cls of ['glow', 'core', 'dash', 'spec']) {
-    const path = document.createElementNS(NS, 'path');
-    path.setAttribute('d', d);
-    path.setAttribute('class', cls);
-    svg.appendChild(path);
+  if (svg.firstElementChild?.getAttribute('d') === d) return;
+  if (!svg.firstChild) {
+    const NS = 'http://www.w3.org/2000/svg';
+    for (const cls of ['glow', 'core', 'dash', 'spec']) {
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('class', cls);
+      svg.appendChild(path);
+    }
+    const dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('class', 'endcap'); dot.setAttribute('r', 3.6);
+    svg.appendChild(dot);
   }
-  // the bead where the thread leaves the pin
-  const dot = document.createElementNS(NS, 'circle');
-  dot.setAttribute('cx', x1); dot.setAttribute('cy', y1); dot.setAttribute('r', 3.6);
-  dot.setAttribute('class', 'endcap');
-  svg.appendChild(dot);
+  for (const path of svg.querySelectorAll('path')) path.setAttribute('d', d);
+  svg.lastElementChild.setAttribute('cx', x1); svg.lastElementChild.setAttribute('cy', y1);
 }
 
 /* ---------- selection / navigation of notes ---------- */
@@ -3363,8 +3418,23 @@ function wire() {
     attachMentions(ci);
   }
   $('#sortSel').onclick = () => { state.ui.sort = state.ui.sort === 'time' ? 'page' : 'time'; $('#sortSel').textContent = state.ui.sort === 'time' ? 'Sorted by time ▾' : 'Sorted by page ▾'; save(); render(); };
-  $('#rdScroll').addEventListener('scroll', () => { if (state.ui.continuous) { const p = currentContinuousPage(); if (p !== state.ui.page) { state.ui.page = p; $('#pageInput').value = p; } } requestAnimationFrame(drawConnector); });
-  $('#notesList').addEventListener('scroll', () => requestAnimationFrame(drawConnector));   // keep the connector pinned to the card as the notes panel scrolls
+  const readerScroll = $('#rdScroll');
+  let scrollFrame = null, readerMoved = false;
+  function syncScroll(event) {
+    if (event.currentTarget === readerScroll) readerMoved = true;
+    if (scrollFrame !== null) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null;
+      if (readerMoved && state.ui.continuous) {
+        const p = currentContinuousPage();
+        if (p !== state.ui.page) { state.ui.page = p; $('#pageInput').value = p; }
+      }
+      readerMoved = false;
+      drawConnector();
+    });
+  }
+  readerScroll.addEventListener('scroll', syncScroll, { passive: true });
+  $('#notesList').addEventListener('scroll', syncScroll, { passive: true });
   // final word on the column transition, so the line lands exactly even if the
   // CSS duration is retuned out from under trackConnector()
   $('#app').addEventListener('transitionend', (e) => {
@@ -3556,7 +3626,7 @@ async function boot() {
     shareHTML: exportSelfContainedHTML,
     didSave() { save(); renderTree(); flashSaved(); },
   });
-  if (pdfOk) setTimeout(() => { for (let n = 1; n <= numPages; n++) ensurePageText(n).catch(() => {}); detectAndOfferOcr(bootDoc); }, 1200);
+  if (pdfOk) prepareDocumentText(bootDoc, 1200);
 }
 document.addEventListener('DOMContentLoaded', boot);
 })();

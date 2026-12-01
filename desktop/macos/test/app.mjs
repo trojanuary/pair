@@ -111,7 +111,28 @@ async function write(app, page) {
   assert.ok(mark.messages.some(m => m.text === richAnswer));
   assert.match(saved.annotations.find(n => n.source_type === 'screenshot').screenshot, /^data:image\/png;base64,/);
   await page.screenshot({ path: path.join(fixture, 'saved.png') });
+  await checkScrolling(page);
   await checkHTMLShare(app, page);
+}
+
+async function checkScrolling(page) {
+  const pin = page.locator('#contPages .pg[data-page="1"] .pin').first();
+  await pin.click();
+  const originalPin = await pin.elementHandle();
+  const scroller = page.locator('#rdScroll');
+  const bounds = await scroller.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  const distance = await page.locator('#contPages .pg[data-page="6"]').evaluate(pg =>
+    pg.getBoundingClientRect().top - document.getElementById('rdScroll').getBoundingClientRect().top - 12);
+  await page.mouse.wheel(0, Math.round(distance));
+  await page.waitForFunction(() => Number(document.getElementById('pageInput').value) === 6);
+  await page.locator('#contPages .pg[data-page="6"] .textLayer span').first().waitFor({ state: 'attached' });
+  await page.waitForFunction(() => !document.querySelector('#connectors path'));
+  assert.ok(await originalPin.evaluate(p => p.isConnected), 'Loading a page preserves existing annotation pins');
+  await page.mouse.wheel(0, -Math.ceil(await scroller.evaluate(el => el.scrollTop)));
+  await page.waitForFunction(() => Number(document.getElementById('pageInput').value) === 1);
+  await pin.click();
+  await page.locator('#connectors path').first().waitFor({ state: 'attached' });
 }
 
 async function checkHTMLShare(app, page) {
