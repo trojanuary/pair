@@ -21,7 +21,7 @@ defaults:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -33,9 +33,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run package -- arm64
+      - name: Package the same reader for the build Mac
+        run: node scripts/package.mjs x64
       - run: node test/app.mjs write
         env:
-          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-arm64/PairedX.app/Contents/MacOS/PairedX
+          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
       - uses: actions/upload-artifact@v4
         with:
           name: PairedX-mac-arm64
@@ -75,7 +77,10 @@ jobs:
           name: Annotated-paper
           path: desktop/macos/dist/proof
       - run: ditto -x -k dist/PairedX-mac-arm64.zip dist
-      - run: node test/app.mjs read
+      - name: Reopen the transferred paper and verify saving, scrolling, and sharing on Apple silicon
+        run: |
+          node test/app.mjs read
+          node test/app.mjs write
         env:
           PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX.app/Contents/MacOS/PairedX
       - uses: actions/upload-artifact@v4
