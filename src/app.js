@@ -2991,7 +2991,7 @@ function openSettings(note) {
   { const stI = $('#stImport', m); if (stI) stI.onclick = () => importNotesJSON(); }
   { const stD = $('#stDisconnect', m); if (stD) stD.onclick = () => { state.settings.storage = { mode: 'browser', folderName: '' }; save(); close(); toast('Folder sync off — notes stay in this browser.'); }; }
   $('#mSave', m).onclick = async () => {
-    if (desktop) {
+    if (desktop && ($('#kOpenrouter', m).value.trim() !== s.keys.openrouter || $('#kCompat', m).value.trim() !== s.keys.compat)) {
       try { await desktop.storeKeys({ openrouter: $('#kOpenrouter', m).value.trim(), compat: $('#kCompat', m).value.trim() }); }
       catch (e) { toast(e.message, 'err'); return; }
     }
@@ -3534,7 +3534,7 @@ async function boot() {
   // Pre-cache all page text in the background so AI context retrieval + document search
   // can draw on the whole document (not just visited pages).
   if (desktop) await desktop.start({
-    openPdfFile, current: activeDoc, bytes: loadDocBytes, notes: notesJSONForExport, toast,
+    openPdfFile, current: () => state.docs.find(d => d.id === state.ui.activeDoc && !d.trashed), bytes: loadDocBytes, notes: notesJSONForExport, toast,
     didSave() { save(); renderTree(); flashSaved(); },
   });
   if (pdfOk) setTimeout(() => { for (let n = 1; n <= numPages; n++) ensurePageText(n).catch(() => {}); detectAndOfferOcr(bootDoc); }, 1200);

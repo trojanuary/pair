@@ -133,4 +133,3 @@ async function writeDocument(bytes, documentId, annotations) {
 }
 
 module.exports = { readDocument, writeDocument, digest };
-

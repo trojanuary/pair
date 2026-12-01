@@ -10,7 +10,7 @@
   }
   async function save(saveAs = false) {
     const doc = reader.current();
-    if (!doc) return;
+    if (!doc) { reader.toast('Open a PDF to save it.'); return; }
     const bytes = await reader.bytes(doc.id);
     if (!bytes) throw new Error('Open the PDF again before saving.');
     const { annotations } = await reader.notes(doc.id);
@@ -49,4 +49,3 @@
     },
   };
 })();
-

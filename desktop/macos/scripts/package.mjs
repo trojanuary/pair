@@ -25,4 +25,3 @@ if (process.platform === 'darwin') {
   execFileSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, path.join(desktop, 'dist', 'PairedX-mac-' + arch + '.zip')]);
 }
 console.log(output);
-

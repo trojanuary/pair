@@ -38,7 +38,6 @@ npm run stage
 npm run test:app
 ```
 
-The first command checks PDF structure and on-disk saves. The app test drives Electron with Playwright. It opens the BERT paper, creates a highlight, a conversation with a deterministic AI response, and a figure capture, then saves and opens the PDF under another name with a fresh profile. The test blocks external network resolution. Set `PAIREDX_EXECUTABLE` to the packaged executable to test a built app.
+The first command checks PDF structure and on-disk saves. The app test drives Electron with Playwright. It opens the BERT paper, creates a highlight, a conversation with a deterministic AI response, and a figure capture, then saves and opens the PDF under another name with a fresh profile. The test also renders math in the saved answer and runs OCR on a new scanned page with external networking blocked. Set `PAIREDX_EXECUTABLE` to the packaged executable to test a built app.
 
 The GitHub Actions workflow builds an Apple silicon app and opens its saved PDF on a second macOS runner. The run provides the app ZIP, annotated PDF, and screenshots.
-

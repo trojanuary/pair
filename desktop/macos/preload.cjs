@@ -9,4 +9,3 @@ contextBridge.exposeInMainWorld('pairedxFiles', {
   storeKeys: keys => ipcRenderer.invoke('store-keys', keys),
   onCommand: callback => { ipcRenderer.on('reader-command', (_, action, value) => callback(action, value)); },
 });
-

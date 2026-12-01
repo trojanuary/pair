@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { _electron as electron } from 'playwright-core';
 import documents from '../documents.cjs';
+import { PDFDocument } from 'pdf-lib';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
 const fixture = path.join(desktop, 'dist/proof');
@@ -14,6 +15,7 @@ const original = path.join(fixture, 'BERT.pdf');
 const renamed = path.join(fixture, 'Renamed paper.pdf');
 const phase = process.argv[2] || 'both';
 const answer = 'The result remains attached to this BERT passage.';
+const richAnswer = answer + ' The value is \\(x^2\\).';
 const question = 'How is this result supported in the desktop test?';
 const packed = process.env.PAIREDX_EXECUTABLE;
 const require = createRequire(import.meta.url);
@@ -40,7 +42,7 @@ async function launch(test) {
   }
 }
 
-async function openFile(app, page, filename) {
+async function openFile(app, page, filename, hasText = true) {
   if (process.platform === 'darwin' && packed) {
     // Launch Services delivers the same open-file event as Finder's Open With.
     execFileSync('/usr/bin/open', ['-a', path.resolve(packed, '../../..'), filename]);
@@ -50,11 +52,12 @@ async function openFile(app, page, filename) {
     }, filename);
     await page.locator('#newBtn').click();
   }
+  await page.locator('#toasts .toast').filter({ hasText: path.basename(filename) }).first().waitFor();
   await page.waitForFunction(name => {
     const state = JSON.parse(localStorage.getItem('srw_state_v1') || '{}');
     return state.docs?.some(d => d.name === name && d.id === state.ui.activeDoc);
   }, path.basename(filename));
-  await page.locator('#contPages .pg[data-page="1"] .textLayer span').first().waitFor();
+  if (hasText) await page.locator('#contPages .pg[data-page="1"] .textLayer span').first().waitFor();
 }
 
 async function write(app, page) {
@@ -71,7 +74,7 @@ async function write(app, page) {
       return Response.json(body.mode === 'agent' ? { content: reply, tool_calls: null } :
         { text: body.maxTokens === 220 ? '{"intent":"answer","tags":["evidence"]}' : reply });
     };
-  }, answer);
+  }, richAnswer);
   await page.evaluate(() => {
     const span = [...document.querySelectorAll('#contPages .pg[data-page="1"] .textLayer span')].find(el => el.firstChild?.textContent.includes('BERT'));
     const node = span.firstChild, i = node.textContent.indexOf('BERT');
@@ -105,7 +108,7 @@ async function write(app, page) {
   const mark = saved.annotations.find(n => n.selected_text === 'BERT');
   assert.equal(mark.page, 1);
   assert.ok(mark.messages.some(m => m.text === question));
-  assert.ok(mark.messages.some(m => m.text === answer));
+  assert.ok(mark.messages.some(m => m.text === richAnswer));
   assert.match(saved.annotations.find(n => n.source_type === 'screenshot').screenshot, /^data:image\/png;base64,/);
   await page.screenshot({ path: path.join(fixture, 'saved.png') });
 }
@@ -118,6 +121,7 @@ async function read(app, page) {
   await page.locator('#notesList .card.k-ai').click();
   await page.getByText(answer, { exact: false }).first().waitFor();
   await page.getByText(question, { exact: false }).first().waitFor();
+  await page.locator('.card.sel mjx-container svg').first().waitFor();
   await page.locator('#notesList .card.k-shot').click();
   await page.locator('.card.sel img[src^="data:image/"]').first().waitFor();
   const before = await documents.readDocument(await fs.readFile(renamed));
@@ -127,10 +131,30 @@ async function read(app, page) {
   assert.equal(after.documentId, before.documentId);
   assert.deepEqual(after.annotations.map(a => a.id), before.annotations.map(a => a.id));
   await page.screenshot({ path: path.join(fixture, 'reopened.png') });
+  await checkOfflineOCR(app, page);
+}
+
+async function checkOfflineOCR(app, page) {
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1100; canvas.height = 230;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'black'; ctx.font = 'bold 64px sans-serif';
+    ctx.fillText('OFFLINE READER', 60, 140);
+    return canvas.toDataURL('image/png');
+  });
+  const pdf = await PDFDocument.create();
+  const sheet = pdf.addPage([550, 115]);
+  sheet.drawImage(await pdf.embedPng(image), { x: 0, y: 0, width: 550, height: 115 });
+  const scanned = path.join(fixture, 'scanned.pdf');
+  await fs.writeFile(scanned, await pdf.save());
+  await openFile(app, page, scanned, false);
+  await page.locator('#ocrRun').click();
+  await page.waitForFunction(() => /OFFLINE\s*READER/i.test(document.querySelector('#contPages .textLayer')?.textContent), null, { timeout: 45000 });
 }
 
 if (!['write', 'read', 'both'].includes(phase)) throw new Error('Expected write, read, or both');
 if (phase !== 'read') await launch(write);
 if (phase !== 'write') await launch(read);
-console.log('Packaged reader check finished (' + phase + ').');
-
+console.log('Electron reader check passed (' + phase + ').');

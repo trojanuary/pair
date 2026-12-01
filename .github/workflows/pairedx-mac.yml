@@ -2,11 +2,15 @@ name: PairedX for Mac
 
 on:
   push:
-    branches: [mac-app]
+    branches: [mac-app, main]
     paths: ['desktop/macos/**', '.github/workflows/pairedx-mac.yml', 'src/**', 'app.html', 'assets/**', 'vendor/**']
   pull_request:
     paths: ['desktop/macos/**', '.github/workflows/pairedx-mac.yml', 'src/**', 'app.html', 'assets/**', 'vendor/**']
   workflow_dispatch:
+
+concurrency:
+  group: pairedx-mac-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

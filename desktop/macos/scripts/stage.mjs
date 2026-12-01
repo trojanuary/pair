@@ -47,4 +47,3 @@ for (const file of ['pdf-lib/LICENSE.md', 'mathjax/LICENSE', 'tesseract.js/LICEN
   'pako/LICENSE', 'tslib/LICENSE.txt']) {
   await fs.copyFile(path.join(deps, file), path.join(licenses, file.replaceAll('/', '-')));
 }
-

@@ -75,4 +75,3 @@ test('file grants, Save As, cancellation and failed writes preserve the on-disk 
   await assert.rejects(files.save(payload, skipDialog), /changed on disk/);
   assert.deepEqual(await fs.readFile(original), Buffer.from(bytes));
 });
-

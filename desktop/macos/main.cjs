@@ -91,7 +91,7 @@ const isPdfArg = value => !value.startsWith('-') && /\.pdf$/i.test(value);
 app.on('open-file', (event, filename) => {
   event.preventDefault();
   openPaths([filename]);
-  if (app.isReady()) void showWindow();
+  if (app.isReady() && files) void showWindow();
 });
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -137,4 +137,3 @@ else {
   }).catch(error => { console.error(error.message); app.exit(1); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 }
-
