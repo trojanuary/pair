@@ -1,0 +1,78 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { PDFDocument, PDFName, PDFArray, degrees } = require('pdf-lib');
+const { readDocument, writeDocument, digest } = require('../documents.cjs');
+const { documentFiles } = require('../files.cjs');
+
+const note = {
+  id: 'ann_test', page: 1, source_type: 'text', selected_text: 'Evidence',
+  rects: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.1 }], manual_tags: ['important'],
+  messages: [{ actor: 'you', type: 'comment', text: 'Which evidence?' }, { actor: 'ai', type: 'ai_answer', text: 'This passage.' }],
+};
+async function sample() {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([400, 600]);
+  page.setCropBox(20, 30, 300, 450);
+  page.setRotation(degrees(90));
+  page.drawText('Evidence');
+  page.node.addAnnot(pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: 'Text', Rect: [25, 25, 40, 40] })));
+  await pdf.attach(Buffer.from('existing attachment'), 'pairedx.notes.json');
+  return pdf.save();
+}
+test('PDF round trip preserves identity, rotated coordinates, other marks and attachments', async () => {
+  const input = await sample();
+  const id = digest(input);
+  const saved = await writeDocument(input, id, [note]);
+  const pdf = await PDFDocument.load(saved);
+  const arr = pdf.getPages()[0].node.Annots();
+  assert.equal(arr.size(), 2);
+  const mark = arr.lookup(1);
+  assert.equal(mark.get(PDFName.of('Subtype')).toString(), '/Highlight');
+  assert.match(mark.get(PDFName.of('Contents')).decodeText(), /PairedX AI: This passage/);
+  assert.deepEqual(mark.lookup(PDFName.of('QuadPoints'), PDFArray).asArray().map(n => Math.round(n.asNumber())), [80,75,80,210,110,75,110,210]);
+  const opened = await readDocument(saved);
+  assert.equal(opened.documentId, id);
+  assert.deepEqual(opened.annotations, [note]);
+  const clean = await PDFDocument.load(opened.bytes);
+  assert.equal(clean.getPages()[0].node.Annots().size(), 1);
+  const originalAttachments = clean.catalog.lookup(PDFName.of('Names')).lookup(PDFName.of('EmbeddedFiles')).lookup(PDFName.of('Names'));
+  assert.equal(originalAttachments.size(), 2);
+  assert.equal(originalAttachments.lookup(0).decodeText(), 'pairedx.notes.json');
+  const resaved = await writeDocument(opened.bytes, opened.documentId, []);
+  assert.deepEqual((await readDocument(resaved)).annotations, []);
+  assert.equal((await PDFDocument.load(resaved)).getPages()[0].node.Annots().size(), 1);
+});
+
+test('file grants, Save As, cancellation and failed writes preserve the on-disk document', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pairedx-files-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const original = path.join(dir, 'original.pdf'), copy = path.join(dir, 'copy.pdf');
+  const bytes = await sample();
+  await fs.writeFile(original, bytes);
+  let files = await documentFiles(dir);
+  const input = await files.open(original);
+  const payload = { ...input, annotations: [note] };
+  const skipDialog = () => { throw new Error('Unexpected save dialog'); };
+  const saved = await files.save(payload, skipDialog);
+  assert.equal(saved.token, input.token);
+  const afterSave = await fs.readFile(original);
+  assert.deepEqual((await readDocument(afterSave)).annotations, [note]);
+  files = await documentFiles(dir);
+  assert.equal(await files.save({ ...payload, saveAs: true }, async () => null), null);
+  const newCopy = await files.save({ ...payload, saveAs: true }, async () => copy);
+  assert.notEqual(newCopy.token, input.token);
+  assert.equal((await files.open(copy)).documentId, input.documentId);
+  if (process.getuid?.() !== 0) {
+    await fs.chmod(original, 0o444);
+    await assert.rejects(files.save(payload, skipDialog), /read-only/);
+    await fs.chmod(original, 0o600);
+    assert.deepEqual(await fs.readFile(original), afterSave);
+  }
+  await fs.writeFile(original, bytes); // a different application changed the paper
+  await assert.rejects(files.save(payload, skipDialog), /changed on disk/);
+  assert.deepEqual(await fs.readFile(original), Buffer.from(bytes));
+});
+

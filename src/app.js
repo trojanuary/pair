@@ -35,6 +35,7 @@ function toast(msg, kind) {
 
 /* ---------- state ---------- */
 const LS = 'srw_state_v1';
+const desktop = window.PairedXMac;
 const SAMPLE_DOC_NAME = 'BERT — Devlin et al. 2019 (NAACL).pdf';   // bundled sample, CC BY 4.0 — see NOTICE
 const SEED_VERSION = 3;   // bumped when the bundled sample changes, so existing installs re-seed its notes
 /* Self-contained share file: a single .html carrying one document + its notes. When present,
@@ -154,6 +155,7 @@ function save() {
   saveT = setTimeout(() => {
     try {
       const light = JSON.parse(JSON.stringify(state));  // strip heavy images out of the localStorage copy
+      if (desktop) light.settings.keys = { openrouter: '', compat: '' };
       for (const a of light.annotations) {
         if (typeof a.screenshot === 'string' && a.screenshot.startsWith('data:')) { idbPut('shot:' + a.id, a.screenshot); a.screenshot = '@idb'; }
         for (const m of (a.messages || [])) if (typeof m.image === 'string' && m.image.startsWith('data:')) { idbPut('img:' + m.id, m.image); m.image = '@idb'; }
@@ -200,8 +202,8 @@ async function loadDocBytes(id) {
   if (!_docBytes[id]) { const v = await idbGet('pdf:' + id); if (v) _docBytes[id] = (v instanceof Uint8Array) ? v : new Uint8Array(v); }
   return _docBytes[id] ? _docBytes[id].slice() : null;   // hand PDF.js a copy so the cache can't be detached
 }
-async function switchDoc(id) {
-  if (id === state.ui.activeDoc) { renderTree(); return; }
+async function switchDoc(id, reload = false) {
+  if (id === state.ui.activeDoc && !reload) { renderTree(); return; }
   document.getElementById('notesBanner')?.remove();   // clear a stale "open notes?" banner on switch
   document.getElementById('ocrBanner')?.remove(); if (ocrRunning) ocrCancel = true;   // stop OCR for the doc we're leaving
   const doc = state.docs.find(d => d.id === id); if (!doc) { toast('Document not found.', 'err'); return; }
@@ -216,7 +218,7 @@ async function switchDoc(id) {
   render(); drawHighlights(); drawPins();
   setTimeout(() => { for (let n = 1; n <= numPages; n++) ensurePageText(n).catch(() => {}); detectAndOfferOcr(doc); }, 500);
 }
-async function openPdfFile(f) {
+async function openPdfFile(f, nativeFile) {
   if (!f) return null;
   // Grab folder access now, while the file-open click still counts as a user gesture, so we can
   // auto-offer matching notes even on a fresh session (re-granting needs a gesture).
@@ -224,29 +226,35 @@ async function openPdfFile(f) {
   if (storageCfg().mode === 'folder') { try { noteDir = await notesDirHandle(true); } catch (e) {} }
   const buf = new Uint8Array(await f.arrayBuffer());
   const name = f.name || 'Document.pdf';
-  const sha = await sha256Hex(buf);
+  const sha = nativeFile ? nativeFile.documentId : await sha256Hex(buf);
   // Content addressing: if this exact PDF (by bytes) is already in the library — regardless of its
   // filename or which folder/machine it came from — reopen that entry instead of duplicating, so
   // its notes come with it automatically.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
-  if (dup) {
-    if (!_docBytes[dup.id]) { _docBytes[dup.id] = buf; idbPut('pdf:' + dup.id, buf); }  // refresh bytes if they were evicted
-    state.ui.libView = 'home'; save();
-    await switchDoc(dup.id);
-    updateStorage();
-    toast('Reopened ' + dup.name + ' — same paper, your notes are here.');
-    maybeOfferFolderNotes(dup.id, noteDir);
-    return dup.id;
+  const doc = dup || { id: uid('doc'), name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO() };
+  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision);
+  if (reload && dup.diskRevision && state.annotations.some(a => docIdOf(a) === doc.id)) {
+    const accept = await confirmDialog('The PDF on disk has changed. Reload its saved notes and replace your local draft?', { okLabel: 'Reload PDF', cancelLabel: 'Keep draft' });
+    if (!accept) return null;
   }
-  const id = uid('doc');
-  _docBytes[id] = buf; idbPut('pdf:' + id, buf);
-  state.docs.push({ id, name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO() });
+  if (!dup) state.docs.push(doc);
+  if (reload || !_docBytes[doc.id]) { _docBytes[doc.id] = buf; idbPut('pdf:' + doc.id, buf); }
+  if (nativeFile) {
+    doc.name = name;
+    doc.fileToken = nativeFile.token;
+    doc.diskRevision = nativeFile.revision;
+    if (reload) doc.kind = 'user';
+  }
+  if (nativeFile && (!dup || reload) && (nativeFile.annotations || reload)) {
+    applyNotesJSON({ annotations: nativeFile.annotations || [] }, doc.id);
+  }
   state.ui.libView = 'home'; save();
-  await switchDoc(id);
+  await switchDoc(doc.id, reload);
   updateStorage();
-  toast('Opened ' + name + ' — highlight text or capture a figure to start.');
-  maybeOfferFolderNotes(id, noteDir);
-  return id;
+  toast(dup ? 'Reopened ' + doc.name + ' — same paper, your notes are here.'
+    : 'Opened ' + doc.name + ' — highlight text or capture a figure to start.');
+  if (!nativeFile) maybeOfferFolderNotes(doc.id, noteDir);
+  return doc.id;
 }
 // Open a mix of files in one gesture — PDFs plus their ".notes.json" sidecars. Each PDF opens (or
 // re-attaches by content); each notes file is merged into the document it belongs to, matched by
@@ -444,7 +452,7 @@ async function fitZoomToWidth() {
 }
 async function initPdf(bytes) {
   setupWorker();
-  pdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
+  pdfDoc = await pdfjsLib.getDocument({ data: bytes, ...(desktop ? { isEvalSupported: false } : {}) }).promise;
   numPages = pdfDoc.numPages;
   $('#pageTotal').textContent = '/ ' + numPages;
   if (pendingMobileFit) { pendingMobileFit = false; await fitZoomToWidth(); }   // before the first render
@@ -682,7 +690,7 @@ function ensureTesseract() {
   if (window.__tessLoad) return window.__tessLoad;
   window.__tessLoad = new Promise((res, rej) => {
     const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@' + TESS_VER + '/dist/tesseract.min.js';
+    s.src = desktop ? '/offline/ocr/tesseract.min.js' : 'https://cdn.jsdelivr.net/npm/tesseract.js@' + TESS_VER + '/dist/tesseract.min.js';
     s.async = true;
     s.onload = () => res();
     s.onerror = () => { window.__tessLoad = null; rej(new Error('tesseract load failed')); };
@@ -691,7 +699,9 @@ function ensureTesseract() {
   return window.__tessLoad;
 }
 function createTesseractWorker() {
-  return Tesseract.createWorker('eng', 1, {
+  return Tesseract.createWorker('eng', 1, desktop ? {
+    workerPath: '/offline/ocr/worker.min.js', corePath: '/offline/ocr', langPath: '/offline/ocr', workerBlobURL: false,
+  } : {
     workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@' + TESS_VER + '/dist/worker.min.js',
     corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@' + TESS_VER,
     langPath: 'https://tessdata.projectnaptha.com/4.0.0',
@@ -2185,7 +2195,7 @@ function ensureMathJax() {
     startup: { typeset: false, ready() { window.MathJax.startup.defaultReady(); typesetMath(); } },
   };
   const s = document.createElement('script');
-  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js';
+  s.src = desktop ? '/offline/mathjax/tex-svg.js' : 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js';
   s.async = true; s.id = 'mathjax-script';
   s.onerror = () => { window.__mjLoading = false; };
   document.head.appendChild(s);
@@ -2739,6 +2749,7 @@ function flashSaved() { const b = document.getElementById('btnSaveNotes'); if (b
 // up "(1)" copies. Nothing is remembered, so it never silently re-saves or re-prompts. Browsers
 // without showSaveFilePicker fall back to a plain download.
 async function saveNotesNow() {
+  if (desktop) return desktop.save();
   if (storageCfg().mode === 'folder' && await writeNotesToFolder(state.ui.activeDoc, true)) {
     toast('Saved to “' + storageCfg().folderName + '”.'); flashSaved(); return;
   }
@@ -2963,6 +2974,7 @@ function openSettings(note) {
     </div>
     <div class="foot"><button class="btn ghost" id="mCancel">Close</button><button class="btn primary" id="mSave">Save</button></div>
   </div></div>`);
+  if (desktop) desktop.settings(m);
   $('#modalRoot').appendChild(m);
   const close = () => m.remove();
   $('#mClose', m).onclick = close; $('#mCancel', m).onclick = close;
@@ -2978,7 +2990,11 @@ function openSettings(note) {
   { const stE = $('#stExport', m); if (stE) stE.onclick = () => downloadNotesJSON(state.ui.activeDoc); }
   { const stI = $('#stImport', m); if (stI) stI.onclick = () => importNotesJSON(); }
   { const stD = $('#stDisconnect', m); if (stD) stD.onclick = () => { state.settings.storage = { mode: 'browser', folderName: '' }; save(); close(); toast('Folder sync off — notes stay in this browser.'); }; }
-  $('#mSave', m).onclick = () => {
+  $('#mSave', m).onclick = async () => {
+    if (desktop) {
+      try { await desktop.storeKeys({ openrouter: $('#kOpenrouter', m).value.trim(), compat: $('#kCompat', m).value.trim() }); }
+      catch (e) { toast(e.message, 'err'); return; }
+    }
     const defEl = $('.def-radio.on', m); if (defEl) s.provider = defEl.dataset.def;
     s.keys.openrouter = $('#kOpenrouter', m).value.trim();
     s.keys.compat = $('#kCompat', m).value.trim();
@@ -3221,7 +3237,7 @@ function wire() {
   $('#btnCollapseRight').onclick = toggleRight; $('#btnToggleRight').onclick = toggleRight;
   { const sc = $('#scrim'); if (sc) sc.onclick = () => { setPanel('left', false); setPanel('right', false); }; }
   $('#btnSettings').onclick = () => openSettings();
-  $('#newBtn').onclick = () => $('#fileInput').click();
+  $('#newBtn').onclick = desktop ? desktop.open : () => $('#fileInput').click();
   { const sh = $('#btnShareHtml'); if (sh) sh.onclick = () => exportSelfContainedHTML(state.ui.activeDoc); }
   $('#fileInput').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; try { await openFiles(files); } catch (err) { toast('Could not open file: ' + (err && err.message || err), 'err'); } };
   // Drag-and-drop a PDF (and, optionally, its ".notes.json") anywhere on the reader to open them
@@ -3236,7 +3252,7 @@ function wire() {
       rd.addEventListener('drop', async e => {
         stop(e); rd.classList.remove('drop-hint');
         const files = e.dataTransfer && e.dataTransfer.files ? [...e.dataTransfer.files] : [];
-        if (files.length) { try { await openFiles(files); } catch (err) { toast('Could not open dropped files: ' + (err && err.message || err), 'err'); } }
+        if (files.length) { try { if (desktop) await desktop.drop(files); else await openFiles(files); } catch (err) { toast('Could not open dropped files: ' + (err && err.message || err), 'err'); } }
       });
     }
   }
@@ -3465,6 +3481,11 @@ function applyReadOnly() {
 }
 async function boot() {
   if (PAIR_BUNDLE) initBundleState();
+  if (desktop) {
+    const sample = state.docs.find(d => d.kind === 'sample');
+    if (sample) sample.sha = window.SAMPLE_NOTES_JSON?.document?.sha256;
+    try { state.settings.keys = await desktop.readKeys(); } catch (e) { toast('Could not unlock saved API keys.', 'err'); }
+  }
   // restore actor identity
   ACTORS.you.name = state.settings.actorName || 'You'; ACTORS.you.initials = state.settings.actorInitials || 'YO';
   // First run on a narrow screen: start with the page, not a drawer covering it. Once set, the
@@ -3512,6 +3533,10 @@ async function boot() {
   render(); if (pdfOk) { drawHighlights(); drawPins(); }
   // Pre-cache all page text in the background so AI context retrieval + document search
   // can draw on the whole document (not just visited pages).
+  if (desktop) await desktop.start({
+    openPdfFile, current: activeDoc, bytes: loadDocBytes, notes: notesJSONForExport, toast,
+    didSave() { save(); renderTree(); flashSaved(); },
+  });
   if (pdfOk) setTimeout(() => { for (let n = 1; n <= numPages; n++) ensurePageText(n).catch(() => {}); detectAndOfferOcr(bootDoc); }, 1200);
 }
 document.addEventListener('DOMContentLoaded', boot);
