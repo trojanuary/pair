@@ -1,0 +1,29 @@
+{
+  "name": "pairedx-mac",
+  "productName": "PairedX",
+  "version": "0.2.3",
+  "private": true,
+  "description": "PairedX desktop PDF reader",
+  "license": "AGPL-3.0-only",
+  "main": "main.cjs",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "stage": "node scripts/stage.mjs",
+    "start": "npm run stage && electron dist/app",
+    "package": "npm run stage && node scripts/package.mjs",
+    "test": "node --test test/*.test.cjs",
+    "test:app": "node test/app.mjs"
+  },
+  "dependencies": {
+    "pdf-lib": "1.17.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@tesseract.js-data/eng": "1.0.0",
+    "electron": "45.5.0",
+    "esbuild": "0.28.2",
+    "mathjax": "3.2.2",
+    "playwright-core": "1.65.1",
+    "tesseract.js": "5.1.1"
+  }
+}

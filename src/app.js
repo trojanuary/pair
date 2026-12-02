@@ -35,6 +35,7 @@ function toast(msg, kind) {
 
 /* ---------- state ---------- */
 const LS = 'srw_state_v1';
+const desktop = window.PairedXMac;
 const SAMPLE_DOC_NAME = 'BERT — Devlin et al. 2019 (NAACL).pdf';   // bundled sample, CC BY 4.0 — see NOTICE
 const SEED_VERSION = 3;   // bumped when the bundled sample changes, so existing installs re-seed its notes
 /* Self-contained share file: a single .html carrying one document + its notes. When present,
@@ -43,6 +44,7 @@ const PAIR_BUNDLE = (typeof window !== 'undefined' && window.__PAIR_BUNDLE__) ||
 const READONLY = !!(PAIR_BUNDLE && PAIR_BUNDLE.readOnly);
 const ACTORS = {
   you:   { name: 'You',            initials: 'YO', color: '#547089', type: 'human' },
+  pdf_reviewer: { name: 'PDF reviewer', initials: 'PR', color: '#547089', type: 'human' },
   sara:  { name: 'Sara Davis',     initials: 'SD', color: '#488048', type: 'human' },
   bonnie:{ name: 'Bonnie Kearney', initials: 'BK', color: '#7B6A8D', type: 'human' },
 };
@@ -58,7 +60,7 @@ function defaultState() {
       models: { ...DEFAULT_MODELS },
       keys: { openrouter: '', compat: '' },
       compatBaseUrl: 'https://api.openai.com/v1',
-      enableVisuals: true, enableWeb: false, _toolsDefaulted: true, _webOptIn: true,
+      enableVisuals: true, enableWeb: false, _toolsDefaulted: true, _orDefaulted: true, _webOptIn: true,
       actorName: 'You', actorInitials: 'YO',
       storage: { mode: 'browser', folderName: '' },
       prompts: {},
@@ -156,6 +158,7 @@ function save() {
   saveT = setTimeout(() => {
     try {
       const light = JSON.parse(JSON.stringify(state));  // strip heavy images out of the localStorage copy
+      if (desktop) light.settings.keys = { openrouter: '', compat: '' };
       for (const a of light.annotations) {
         if (typeof a.screenshot === 'string' && a.screenshot.startsWith('data:')) { idbPut('shot:' + a.id, a.screenshot); a.screenshot = '@idb'; }
         for (const m of (a.messages || [])) if (typeof m.image === 'string' && m.image.startsWith('data:')) { idbPut('img:' + m.id, m.image); m.image = '@idb'; }
@@ -202,8 +205,8 @@ async function loadDocBytes(id) {
   if (!_docBytes[id]) { const v = await idbGet('pdf:' + id); if (v) _docBytes[id] = (v instanceof Uint8Array) ? v : new Uint8Array(v); }
   return _docBytes[id] ? _docBytes[id].slice() : null;   // hand PDF.js a copy so the cache can't be detached
 }
-async function switchDoc(id) {
-  if (id === state.ui.activeDoc) { renderTree(); return; }
+async function switchDoc(id, reload = false) {
+  if (id === state.ui.activeDoc && !reload) { renderTree(); return; }
   document.getElementById('notesBanner')?.remove();   // clear a stale "open notes?" banner on switch
   document.getElementById('ocrBanner')?.remove(); if (ocrRunning) ocrCancel = true;   // stop OCR for the doc we're leaving
   const doc = state.docs.find(d => d.id === id); if (!doc) { toast('Document not found.', 'err'); return; }
@@ -216,9 +219,9 @@ async function switchDoc(id) {
   await loadOcrStore(doc.sha);   // load any saved OCR for this PDF before the first render uses its text layer
   try { await initPdf(bytes); } catch (e) { showReaderFallback('Could not open “' + doc.name + '” — it may not be a valid PDF.'); return; }
   render(); drawHighlights(); drawPins();
-  setTimeout(() => { for (let n = 1; n <= numPages; n++) ensurePageText(n).catch(() => {}); detectAndOfferOcr(doc); }, 500);
+  prepareDocumentText(doc, 500);
 }
-async function openPdfFile(f) {
+async function openPdfFile(f, nativeFile) {
   if (!f) return null;
   // Grab folder access now, while the file-open click still counts as a user gesture, so we can
   // auto-offer matching notes even on a fresh session (re-granting needs a gesture).
@@ -226,29 +229,35 @@ async function openPdfFile(f) {
   if (storageCfg().mode === 'folder') { try { noteDir = await notesDirHandle(true); } catch (e) {} }
   const buf = new Uint8Array(await f.arrayBuffer());
   const name = f.name || 'Document.pdf';
-  const sha = await sha256Hex(buf);
+  const sha = nativeFile ? nativeFile.documentId : await sha256Hex(buf);
   // Content addressing: if this exact PDF (by bytes) is already in the library — regardless of its
   // filename or which folder/machine it came from — reopen that entry instead of duplicating, so
   // its notes come with it automatically.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
-  if (dup) {
-    if (!_docBytes[dup.id]) { _docBytes[dup.id] = buf; idbPut('pdf:' + dup.id, buf); }  // refresh bytes if they were evicted
-    state.ui.libView = 'home'; save();
-    await switchDoc(dup.id);
-    updateStorage();
-    toast('Reopened ' + dup.name + ' — same paper, your notes are here.');
-    maybeOfferFolderNotes(dup.id, noteDir);
-    return dup.id;
+  const doc = dup || { id: uid('doc'), name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO() };
+  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision);
+  if (reload && dup.diskRevision && state.annotations.some(a => docIdOf(a) === doc.id)) {
+    const accept = await confirmDialog('The PDF on disk has changed. Reload its saved notes and replace your local draft?', { okLabel: 'Reload PDF', cancelLabel: 'Keep draft' });
+    if (!accept) return null;
   }
-  const id = uid('doc');
-  _docBytes[id] = buf; idbPut('pdf:' + id, buf);
-  state.docs.push({ id, name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO() });
+  if (!dup) state.docs.push(doc);
+  if (reload || !_docBytes[doc.id]) { _docBytes[doc.id] = buf; idbPut('pdf:' + doc.id, buf); }
+  if (nativeFile) {
+    doc.name = name;
+    doc.fileToken = nativeFile.token;
+    doc.diskRevision = nativeFile.revision;
+    if (reload) doc.kind = 'user';
+  }
+  if (nativeFile && (!dup || reload) && (nativeFile.annotations || reload)) {
+    applyNotesJSON({ annotations: nativeFile.annotations || [] }, doc.id);
+  }
   state.ui.libView = 'home'; save();
-  await switchDoc(id);
+  await switchDoc(doc.id, reload);
   updateStorage();
-  toast('Opened ' + name + ' — highlight text or capture a figure to start.');
-  maybeOfferFolderNotes(id, noteDir);
-  return id;
+  toast(dup ? 'Reopened ' + doc.name + ' — same paper, your notes are here.'
+    : 'Opened ' + doc.name + ' — highlight text or capture a figure to start.');
+  if (!nativeFile) maybeOfferFolderNotes(doc.id, noteDir);
+  return doc.id;
 }
 // Open a mix of files in one gesture — PDFs plus their ".notes.json" sidecars. Each PDF opens (or
 // re-attaches by content); each notes file is merged into the document it belongs to, matched by
@@ -501,10 +510,15 @@ function contHost(create) {
   if (!h && create) { h = el('<div id="contPages"></div>'); $('#rdScroll').insertBefore(h, $('#pageWrap')); }
   return h;
 }
-async function renderInto(n, pg) {
-  if (!pdfDoc || !pg || pg._rendering) return; pg._rendering = true;
+function renderInto(n, pg) {
+  if (!pdfDoc || !pg?.isConnected || pg._rendered) return;
+  if (!pg._rendering) pg._rendering = paintContinuousPage(n, pg).finally(() => { pg._rendering = null; });
+  return pg._rendering;
+}
+async function paintContinuousPage(n, pg) {
+  const source = pdfDoc;
   try {
-    const page = await pdfDoc.getPage(n);
+    const page = await source.getPage(n);
     const vp = page.getViewport({ scale: state.ui.zoom });
     const canvas = pg.querySelector('canvas'), ctx = canvas.getContext('2d');
     canvas.width = Math.floor(vp.width * outputScale); canvas.height = Math.floor(vp.height * outputScale);
@@ -514,21 +528,24 @@ async function renderInto(n, pg) {
     const tl = pg.querySelector('.textLayer'); tl.innerHTML = ''; tl.style.width = vp.width + 'px'; tl.style.height = vp.height + 'px'; tl.style.setProperty('--scale-factor', state.ui.zoom);
     const tc = await page.getTextContent();
     await pdfjsLib.renderTextLayer({ textContent: tc, container: tl, viewport: vp, textDivs: [] }).promise;
+    if (!pg.isConnected || pdfDoc !== source) return;
     pageTextCache[n] = { text: tc.items.map(i => i.str).join(' '), items: tc.items, vp };
     applyOcrLayer(tl, vp, n);   // scanned page we've OCR'd -> lay in the selectable OCR text layer
     pg._vp = vp; pg._rendered = true;
-    drawHighlights(); drawPins();
-  } catch (e) { /* leave placeholder */ } finally { pg._rendering = false; }
+    const target = [continuousPageTarget(pg)];
+    drawHighlights(target); drawPins(target);
+  } catch (e) { /* leave placeholder */ }
 }
 async function buildContinuous() {
   if (!pdfDoc) return;
   const _pw = $('#pageWrap'); if (_pw) _pw.style.display = 'none';
   const _fb = $('#readerFallback'); if (_fb) _fb.remove();
   const host = contHost(true); host.innerHTML = ''; if (_contIO) { _contIO.disconnect(); _contIO = null; }
-  const est = viewport ? viewport.height : 900;
+  const estimate = viewport?.clone({ scale: state.ui.zoom });
   for (let n = 1; n <= numPages; n++) {
     const pg = el(`<div class="pg" data-page="${n}"><canvas></canvas><div class="textLayer"></div><div class="overlay"></div><div class="overlay pins"></div></div>`);
-    pg.style.minHeight = est + 'px';
+    pg.style.minHeight = (estimate?.height || 900) + 'px';
+    if (estimate) pg.style.width = estimate.width + 'px';
     host.appendChild(pg);
   }
   _contIO = new IntersectionObserver(ents => ents.forEach(e => { if (e.isIntersecting && !e.target._rendered) renderInto(+e.target.dataset.page, e.target); }),
@@ -568,10 +585,23 @@ async function scrollToAnnotation(a) {
   drawPins(); requestAnimationFrame(drawConnector);
 }
 function currentContinuousPage() {
-  const rd = $('#rdScroll'); if (!rd) return state.ui.page; const mid = rd.getBoundingClientRect().top + rd.clientHeight * 0.35;
-  let best = state.ui.page, bestD = Infinity;
-  $$('#contPages .pg').forEach(pg => { const r = pg.getBoundingClientRect(); const d = Math.abs(r.top - mid); if (r.bottom > rd.getBoundingClientRect().top && d < bestD) { bestD = d; best = +pg.dataset.page; } });
-  return best;
+  const rd = $('#rdScroll'), pages = contHost()?.children;
+  if (!pages?.length) return state.ui.page;
+  const top = rd.getBoundingClientRect().top, mid = top + rd.clientHeight * 0.35;
+  // Pages are stacked in document order, including placeholders with estimated heights.
+  // Find the first page starting at or below the reading position, then compare its neighbor.
+  let lo = 0, hi = pages.length - 1;
+  while (lo < hi) {
+    const i = Math.floor((lo + hi) / 2);
+    if (pages[i].getBoundingClientRect().top < mid) lo = i + 1;
+    else hi = i;
+  }
+  const next = pages[lo], prev = pages[lo - 1];
+  if (prev) {
+    const r = prev.getBoundingClientRect();
+    if (r.bottom > top && mid - r.top <= Math.abs(next.getBoundingClientRect().top - mid)) return +prev.dataset.page;
+  }
+  return +next.dataset.page;
 }
 async function setContinuous(on) {
   state.ui.continuous = on; save();
@@ -589,13 +619,31 @@ async function gotoPage(n) {
 /* ---------- source resolution (quote -> page/rects) ---------- */
 async function ensurePageText(n) {
   if (pageTextCache[n]) return pageTextCache[n];
-  const page = await pdfDoc.getPage(n);
+  const source = pdfDoc, docId = state.ui.activeDoc, rec = ocrRec(n);
+  const page = await source.getPage(n);
   const vp = page.getViewport({ scale: state.ui.zoom });
-  const rec = ocrRec(n);   // scanned page we've already OCR'd -> use that text, skip the empty native layer
-  if (rec) { pageTextCache[n] = { text: rec.text || '', items: [], vp, ocr: true }; return pageTextCache[n]; }
-  const tc = await page.getTextContent();
-  pageTextCache[n] = { text: tc.items.map(i => i.str).join(' '), items: tc.items, vp };
-  return pageTextCache[n];
+  const items = rec ? [] : (await page.getTextContent()).items;
+  const entry = rec ? { text: rec.text || '', items, vp, ocr: true } : { text: items.map(i => i.str).join(' '), items, vp };
+  if (source === pdfDoc && docId === state.ui.activeDoc) pageTextCache[n] = entry;
+  return entry;
+}
+function prepareDocumentText(doc, delay) {
+  const source = pdfDoc;
+  const isCurrent = () => source === pdfDoc && doc?.id === state.ui.activeDoc;
+  setTimeout(async () => {
+    if (!source || !isCurrent()) return;
+    detectAndOfferOcr(doc);
+    // Leave the worker free for visible pages. Search can still request any page immediately.
+    for (let n = 1; n <= source.numPages && isCurrent(); n++) {
+      if (pageTextCache[n]) continue;
+      await new Promise(resolve => {
+        if (window.requestIdleCallback) window.requestIdleCallback(resolve, { timeout: 300 });
+        else setTimeout(resolve, 16);
+      });
+      if (!isCurrent()) return;
+      try { await ensurePageText(n); } catch {}
+    }
+  }, delay);
 }
 
 /* ---------- OCR for scanned / image-based PDFs (client-side, Tesseract.js) ----------
@@ -686,7 +734,7 @@ function ensureTesseract() {
   if (window.__tessLoad) return window.__tessLoad;
   window.__tessLoad = new Promise((res, rej) => {
     const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@' + TESS_VER + '/dist/tesseract.min.js';
+    s.src = desktop ? '/offline/ocr/tesseract.min.js' : 'https://cdn.jsdelivr.net/npm/tesseract.js@' + TESS_VER + '/dist/tesseract.min.js';
     s.async = true;
     s.onload = () => res();
     s.onerror = () => { window.__tessLoad = null; rej(new Error('tesseract load failed')); };
@@ -695,7 +743,9 @@ function ensureTesseract() {
   return window.__tessLoad;
 }
 function createTesseractWorker() {
-  return Tesseract.createWorker('eng', 1, {
+  return Tesseract.createWorker('eng', 1, desktop ? {
+    workerPath: '/offline/ocr/worker.min.js', corePath: '/offline/ocr', langPath: '/offline/ocr', workerBlobURL: false,
+  } : {
     workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@' + TESS_VER + '/dist/worker.min.js',
     corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@' + TESS_VER,
     langPath: 'https://tessdata.projectnaptha.com/4.0.0',
@@ -733,8 +783,12 @@ async function detectAndOfferOcr(doc) {
   const N = numPages, step = Math.max(1, Math.floor(N / 8)), sample = [];
   for (let n = 1; n <= N && sample.length < 8; n += step) sample.push(n);
   let scanned = 0, checked = 0;
-  for (const n of sample) { try { checked++; if (await pageNeedsOcr(n)) scanned++; } catch (e) {} }
-  if (checked && scanned / checked >= 0.5 && !ocrRunning) showOcrBanner(doc);   // mostly image pages -> looks scanned
+  const source = pdfDoc;
+  for (const n of sample) {
+    if (pdfDoc !== source || state.ui.activeDoc !== doc.id) return;
+    try { checked++; if (await pageNeedsOcr(n)) scanned++; } catch (e) {}
+  }
+  if (pdfDoc === source && state.ui.activeDoc === doc.id && checked && scanned / checked >= 0.5 && !ocrRunning) showOcrBanner(doc);
 }
 // Multiple top-banners (e.g. the OCR prompt + the "open notes file" offer) can be live at once —
 // stack them vertically instead of overlapping at the same fixed top.
@@ -1271,15 +1325,18 @@ function renumber() {
 }
 // The set of on-page render targets for the current mode: single page (#overlay/#pins) or,
 // in continuous mode, every rendered .pg wrapper. Keeps highlights/pins/selection unified.
+function continuousPageTarget(pg) {
+  return { page: +pg.dataset.page, vp: pg._vp, overlay: pg.querySelector('.overlay'), pins: pg.querySelector('.pins') };
+}
 function pageWrappers() {
   if (state.ui.continuous) {
-    return $$('#contPages .pg').filter(pg => pg._vp).map(pg => ({ page: +pg.dataset.page, vp: pg._vp, overlay: pg.querySelector('.overlay'), pins: pg.querySelector('.pins') }));
+    return $$('#contPages .pg').filter(pg => pg._vp).map(continuousPageTarget);
   }
   if (!viewport) return [];
   return [{ page: state.ui.page, vp: viewport, overlay: $('#overlay'), pins: $('#pins') }];
 }
-function drawHighlights() {
-  pageWrappers().forEach(w => {
+function drawHighlights(targets = pageWrappers()) {
+  targets.forEach(w => {
     const ov = w.overlay; if (!ov) return; ov.innerHTML = ''; ov.style.width = w.vp.width + 'px'; ov.style.height = w.vp.height + 'px';
     state.annotations.filter(a => inActiveDoc(a) && a.page === w.page).forEach(a => {
       if (a.source_type === 'free_comment') return;   // point comments show only a pin, no highlight box
@@ -1319,8 +1376,8 @@ function placePin(p, rc, w, dx, dy) {
   t.style.width = Math.hypot(x2 - x1, y2 - y1) + 'px';
   t.style.transform = 'rotate(' + Math.atan2(y2 - y1, x2 - x1) + 'rad)';
 }
-function drawPins() {
-  pageWrappers().forEach(w => {
+function drawPins(targets = pageWrappers()) {
+  targets.forEach(w => {
     const pins = w.pins; if (!pins) return; pins.innerHTML = ''; pins.style.width = w.vp.width + 'px'; pins.style.height = w.vp.height + 'px';
     state.annotations.filter(a => inActiveDoc(a) && a.page === w.page && a.rects && a.rects.length).forEach(a => {
       const rc = a.rects[0];
@@ -1449,40 +1506,49 @@ function trackConnector(ms = 260) {
   setTimeout(draw, 210);
   setTimeout(draw, ms + 40);
 }
-function drawConnector() {
-  const svg = $('#connectors'); if (!svg) return; while (svg.firstChild) svg.removeChild(svg.firstChild);
-  if (state.ui.collapseRight) return;   // notes panel closed -> no visible card to point at, so drop the line
+function visibleConnectorEnds() {
+  if (state.ui.collapseRight) return;
   const a = state.annotations.find(x => x.id === state.ui.activeId);
   if (!a) return;
-  const pin = document.querySelector(`#rdScroll .pin[data-ann="${a.id}"]`);
+  const page = state.ui.continuous ? contHost()?.children[a.page - 1] : $('#pageWrap');
+  if (!page) return;
+  const reader = $('#rdScroll').getBoundingClientRect(), bounds = page.getBoundingClientRect();
+  if (bounds.bottom <= reader.top || bounds.top >= reader.bottom) return;
+  const pin = page.querySelector(`.pin[data-ann="${a.id}"]`);
   const card = $(`.card[data-ann="${a.id}"]`);
   if (!pin || !card) return;
-  const pr = pin.getBoundingClientRect(), cr = card.getBoundingClientRect();
+  const pr = pin.getBoundingClientRect();
+  if (pr.bottom <= reader.top || pr.top >= reader.bottom || pr.right <= reader.left || pr.left >= reader.right) return;
+  const cr = card.getBoundingClientRect();
   // Clip to the notes list's visible band so the line tracks the card as the panel scrolls
   // (and disappears when the card is scrolled out of view behind the header/footer).
   const list = $('#notesList');
   const lb = list ? list.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
   if (cr.bottom < lb.top + 4 || cr.top > lb.bottom - 4) return;   // card fully out of the list viewport
-  const x1 = pr.right, y1 = pr.top + pr.height / 2, x2 = cr.left;
-  const y2 = Math.max(lb.top + 6, Math.min(lb.bottom - 6, cr.top + 22));   // anchor clamped into the visible band
+  return { x1: pr.right, y1: pr.top + pr.height / 2, x2: cr.left,
+    y2: Math.max(lb.top + 6, Math.min(lb.bottom - 6, cr.top + 22)) };
+}
+function drawConnector() {
+  const svg = $('#connectors'); if (!svg) return;
+  const ends = visibleConnectorEnds();
+  if (!ends) { if (svg.firstChild) svg.replaceChildren(); return; }
+  const { x1, y1, x2, y2 } = ends;
   const mx = (x1 + x2) / 2;
-  const NS = 'http://www.w3.org/2000/svg';
-  // Drawn as stacked strokes so the thread reads as glass rather than as a line:
-  // a blurred white glow, a soft light core, the dashed clay hairline, then a
-  // specular sliver riding on top. Only the hairline is dashed — dashing the
-  // glow as well would make it flicker rather than glow.
   const d = `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`;
-  for (const cls of ['glow', 'core', 'dash', 'spec']) {
-    const path = document.createElementNS(NS, 'path');
-    path.setAttribute('d', d);
-    path.setAttribute('class', cls);
-    svg.appendChild(path);
+  if (svg.firstElementChild?.getAttribute('d') === d) return;
+  if (!svg.firstChild) {
+    const NS = 'http://www.w3.org/2000/svg';
+    for (const cls of ['glow', 'core', 'dash', 'spec']) {
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('class', cls);
+      svg.appendChild(path);
+    }
+    const dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('class', 'endcap'); dot.setAttribute('r', 3.6);
+    svg.appendChild(dot);
   }
-  // the bead where the thread leaves the pin
-  const dot = document.createElementNS(NS, 'circle');
-  dot.setAttribute('cx', x1); dot.setAttribute('cy', y1); dot.setAttribute('r', 3.6);
-  dot.setAttribute('class', 'endcap');
-  svg.appendChild(dot);
+  for (const path of svg.querySelectorAll('path')) path.setAttribute('d', d);
+  svg.lastElementChild.setAttribute('cx', x1); svg.lastElementChild.setAttribute('cy', y1);
 }
 
 /* ---------- selection / navigation of notes ---------- */
@@ -1542,36 +1608,32 @@ function pickImageProvider() {
   const a = activeProvider(); if (canImage(a)) return a;   // server may hold the key
   return 'openrouter';   // fallback image-capable provider (server key or BYO)
 }
-// AI calls go through the server-side proxy (/api/*): uses the site's env key by default,
-// or the user's BYO key (from Settings) passed through as `userKey`.
-async function aiText(provider, { system, user, image, maxTokens }) {
-  const r = await fetch('/api/ai', {
+// The browser uses its hosted endpoint. The Mac app passes the same feature inputs to its native provider client.
+async function providerRequest(kind, request) {
+  if (desktop) return desktop.requestAI(kind, request);
+  const response = await fetch(kind === 'image' ? '/api/ai-image' : '/api/ai', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, system, user, image, web: !!state.settings.enableWeb, model: state.settings.models[provider], maxTokens, userKey: keyFor(provider) || undefined, baseUrl: state.settings.compatBaseUrl }),
+    body: JSON.stringify({ ...request, userKey: keyFor(request.provider) || undefined, baseUrl: state.settings.compatBaseUrl }),
   });
-  let j = {}; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(j.error || `AI request failed (${r.status})`);
-  return j.text || '';
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'AI request failed (' + response.status + ')');
+  return result;
+}
+async function aiText(provider, { system, user, image, maxTokens }) {
+  const result = await providerRequest('text', { provider, system, user, image, web: !!state.settings.enableWeb, model: state.settings.models[provider], maxTokens });
+  return result.text || '';
 }
 async function aiImage(provider, prompt) {
   const model = provider === 'openrouter' ? state.settings.models.openrouterImage : state.settings.models.compatImage;
-  const r = await fetch('/api/ai-image', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, prompt, model, userKey: keyFor(provider) || undefined, baseUrl: state.settings.compatBaseUrl }),
-  });
-  let j = {}; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(j.error || `Image request failed (${r.status})`);
-  return j.image;
+  return (await providerRequest('image', { provider, prompt, model })).image;
 }
-// ---- Intent router: a fast/cheap model classifies a note message → answer | visual | note ----
 async function aiClassify(provider, model, system, user) {
-  const r = await fetch('/api/ai', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, mode: 'text', system, user, model, maxTokens: 220, userKey: keyFor(provider) || undefined, baseUrl: state.settings.compatBaseUrl }),
-  });
-  let j = {}; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(j.error || `Router failed (${r.status})`);
-  return j.text || '';
+  return (await providerRequest('text', { provider, mode: 'text', system, user, model, maxTokens: 220 })).text || '';
+}
+function readyForAI(provider) {
+  if (!desktop || desktop.hasKey(provider)) return true;
+  openSettings('Add your own ' + PROVIDER_LABEL[provider] + ' key to use AI. Your note is saved on this Mac.');
+  return false;
 }
 function parseRoute(raw) {
   let o = {};
@@ -1654,6 +1716,7 @@ function chipsFor(a, opts) {
 async function askAI(annId, question, providerOverride) {
   const a = state.annotations.find(x => x.id === annId); if (!a) return;
   const provider = providerOverride || activeProvider();
+  if (!readyForAI(provider)) return;
   const msg = { id: uid('m'), actor: 'ai', provider, model: state.settings.models[provider],
     type: 'ai_answer', text: '', created_at: nowISO(), pending: true,
     chips: chipsFor(a), external: state.settings.enableWeb, tools: [] };
@@ -1709,9 +1772,9 @@ async function agentOutline() {
 }
 async function agentWeb(query) {
   try {
-    const r = await fetch('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: activeProvider(), web: true, system: promptFor('web'), user: String(query), userKey: keyFor(activeProvider()) || undefined, baseUrl: state.settings.compatBaseUrl }) });
-    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'web search failed');
+    const provider = activeProvider();
+    const j = await providerRequest('text', { provider, web: true, system: promptFor('web'), user: String(query),
+      ...(desktop ? { model: state.settings.models[provider] } : {}) });
     return j.text || '(no web results)';
   } catch (e) { return 'Web search error: ' + (e.message || e); }
 }
@@ -1741,11 +1804,7 @@ async function runAgentTool(a, name, args) {
   return 'Unknown tool: ' + name;
 }
 async function aiAgentStep(provider, model, messages, tools) {
-  const r = await fetch('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, mode: 'agent', model, messages, tools, userKey: keyFor(provider) || undefined, baseUrl: state.settings.compatBaseUrl }) });
-  let j = {}; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(j.error || `Agent step failed (${r.status})`);
-  return j;
+  return providerRequest('text', { provider, mode: 'agent', model, messages, tools });
 }
 function agentChips(a, used) {
   const chips = [`Page ${a.page}`];   // chipRow() escapes each chip at render
@@ -1797,7 +1856,7 @@ async function askAIAgent(a, question, msg, provider) {
     // Guaranteed final answer: one more call with NO tools so the model must produce text.
     if (!answer) {
       msg.status = 'Writing the answer…'; save(); render();
-      const fin = await aiAgentStep(model, messages.concat([{ role: 'user', content: 'Give your best answer now in a few sentences using the gathered context. If the document lacks the detail, say briefly what is missing. Do not call tools.' }]), []);
+      const fin = await aiAgentStep(provider, model, messages.concat([{ role: 'user', content: 'Give your best answer now in a few sentences using the gathered context. If the document lacks the detail, say briefly what is missing. Do not call tools.' }]), []);
       answer = (fin.content || '').trim();
       msg.trace.push({ type: 'final', title: 'Final synthesis', text: answer });
     }
@@ -1837,6 +1896,7 @@ function visualContext(a, prompt) {
 }
 async function generateVisual(annId, prompt, typeHint) {
   const a = state.annotations.find(x => x.id === annId); if (!a) return;
+  if (!readyForAI(activeProvider())) return;
   state.ui.streamingId = a.id;   // follow this note's newest content while the visual generates
   const ip = pickImageProvider();
   const canImage = state.settings.enableVisuals && ip;
@@ -1895,6 +1955,7 @@ async function generateVisual(annId, prompt, typeHint) {
   } finally { if (state.ui.streamingId === a.id) state.ui.streamingId = null; }
 }
 function errHint(m) {
+  if (desktop) return String(m).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Could not reach the AI endpoint (/api/ai). This works on the deployed site; when opening the file locally without the server, add a key in Settings or run it via the deployment.';
   if (/no .*key available/i.test(m)) return m + ' (Settings → paste a key to use your own.)';
   return m;
@@ -1943,6 +2004,7 @@ function submitToNote(annId, rawText) {
 // An explicit AI request: the intent router (a fast model) decides between a visual and an answer.
 // If the router is unreachable (offline / no /api / quota), a keyword check decides instead.
 async function routeAndAct(a, question, clean) {
+  if (!readyForAI(activeProvider())) return;   // on Mac, ask for a personal key first
   let route;
   try {
     route = await routeMessage(a, question);
@@ -2362,7 +2424,9 @@ function ensureMathJax() {
     startup: { typeset: false, ready() { window.MathJax.startup.defaultReady(); typesetMath(); } },
   };
   const s = document.createElement('script');
-  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js';
+  const embedded = READONLY && document.getElementById('pairedx-mathjax');
+  if (embedded) s.textContent = embedded.textContent;
+  else s.src = desktop ? '/offline/mathjax/tex-svg.js' : 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js';
   s.async = true; s.id = 'mathjax-script';
   s.onerror = () => { window.__mjLoading = false; };
   document.head.appendChild(s);
@@ -2467,6 +2531,7 @@ function saveMsgEdit(annId, msgId) {
 }
 // Edit the user's question AND re-run the AI: drop the stale answer(s) right after it, then re-ask.
 function saveAndReask(annId, msgId) {
+  if (!readyForAI(activeProvider())) return;
   const a = state.annotations.find(x => x.id === annId); if (!a) return;
   const m = a.messages.find(x => x.id === msgId); if (!m) return;
   const ta = document.querySelector(`.edit-input[data-editing="${msgId}"]`);
@@ -2846,6 +2911,22 @@ function importNotesJSON() {
   inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return; try { const n = applyNotesJSON(JSON.parse(await f.text()), state.ui.activeDoc); toast(n + ' note' + (n === 1 ? '' : 's') + ' imported.'); } catch (e) { toast('Could not read that JSON: ' + (e.message || e), 'err'); } };
   inp.click();
 }
+async function shareAsset(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error('Could not load ' + path + ' for sharing.');
+  return response;
+}
+async function shareDesignCSS() {
+  const css = await (await shareAsset('/assets/ds.css')).text();
+  const fontURL = /url\((['"]?)(fonts\/[\w.-]+\.woff2)\1\)/g;
+  const fonts = new Map();
+  await Promise.all(Array.from(css.matchAll(fontURL), async ([reference, , path]) => {
+    const response = await shareAsset('/assets/' + path);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    fonts.set(reference, 'url(data:font/woff2;base64,' + bytesToB64(bytes) + ')');
+  }));
+  return css.replace(fontURL, reference => fonts.get(reference));
+}
 // Notes for the self-contained export: like docNotesJSON, but with any images that were offloaded
 // to IndexedDB ("@idb") re-inlined as data URLs, so the shared file is truly standalone.
 async function notesJSONForExport(docId) {
@@ -2861,19 +2942,20 @@ async function notesJSONForExport(docId) {
    PDF.js, styles, and app code inlined, plus the PDF bytes and notes
    embedded as a read-only "bundle". Opens anywhere with no server — a portable annotated paper
    with working math, connectors, highlights, and captured figures. */
-async function exportSelfContainedHTML(docId) {
+async function exportSelfContainedHTML(docId, saveFile = saveAsFile) {
   docId = docId || state.ui.activeDoc;
   const doc = state.docs.find(d => d.id === docId) || activeDoc();
   toast('Building shareable file…');
   try {
     const bytes = await loadDocBytes(docId);
     if (!bytes) { toast('Could not read the PDF for this document.', 'err'); return; }
-    const [shell, css, pdfjs, worker, appjs] = await Promise.all([
-      fetch('/app.html').then(r => r.text()),
-      fetch('/src/styles.css').then(r => r.text()),
-      fetch('/vendor/pdf.min.js').then(r => r.text()),
-      fetch('/vendor/pdf.worker.b64.js').then(r => r.text()),
-      fetch('/src/app.js').then(r => r.text()),
+    const [shell, design, css, pdfjs, worker, appjs] = await Promise.all([
+      shareAsset('/app.html').then(r => r.text()),
+      shareDesignCSS(),
+      shareAsset('/src/styles.css').then(r => r.text()),
+      shareAsset('/vendor/pdf.min.js').then(r => r.text()),
+      shareAsset('/vendor/pdf.worker.b64.js').then(r => r.text()),
+      shareAsset('/src/app.js').then(r => r.text()),
     ]);
     const notes = await notesJSONForExport(docId);
     const bundle = { readOnly: true, name: doc.name, sha: doc.sha || null, pdfB64: bytesToB64(bytes), notes };
@@ -2888,6 +2970,13 @@ async function exportSelfContainedHTML(docId) {
     // Use function replacements so "$" in the inlined code/base64 is inserted verbatim (a plain
     // string replacement would treat "$&", "$1", etc. as substitution patterns and corrupt the code).
     const put = (re, out) => { html = html.replace(re, () => out); };
+    if (desktop) {
+      const math = await (await shareAsset('/offline/mathjax/tex-svg.js')).text();
+      put(/<head>/i, `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src blob:; connect-src data: blob:">`);
+      put(/<\/head>/i, '<script type="text/plain" id="pairedx-mathjax">' + inlineJs(math) + '</script></head>');
+    }
+    put(/<link rel="(?:preload|preconnect)"[^>]*>\s*/g, '');
+    put(/<link\b[^>]*href="\/assets\/ds\.css"[^>]*>/, '<style>\n' + design + '\n</style>');
     put(/<link\b[^>]*href="\/src\/styles\.css"[^>]*>/, '<style>\n' + css + '\n</style>');
     put(/<script src="\/vendor\/pdf\.min\.js"><\/script>/, '<script>\n' + inlineJs(pdfjs) + '\n</script>');
     put(/<script src="\/vendor\/pdf\.worker\.b64\.js"><\/script>/, '<script>\n' + worker + '\n</script>');
@@ -2900,7 +2989,7 @@ async function exportSelfContainedHTML(docId) {
     const fname = base + '.annotated.html';
     const sizeMB = (html.length / 1048576).toFixed(1);
     // Save As so the user chooses where the shared file lands; fall back to a download where unsupported.
-    const r = await saveAsFile(fname, html, { desc: 'Annotated paper (HTML)', map: { 'text/html': ['.html'] } });
+    const r = await saveFile(fname, html, { desc: 'Annotated paper (HTML)', map: { 'text/html': ['.html'] } });
     if (r.status === 'saved') { toast('Saved ' + r.name + ' — ' + sizeMB + ' MB, opens anywhere.'); return; }
     if (r.status === 'cancelled') return;                     // dialog dismissed → export nothing
     const blob = new Blob([html], { type: 'text/html' });
@@ -2916,6 +3005,7 @@ function flashSaved() { const b = document.getElementById('btnSaveNotes'); if (b
 // up "(1)" copies. Nothing is remembered, so it never silently re-saves or re-prompts. Browsers
 // without showSaveFilePicker fall back to a plain download.
 async function saveNotesNow() {
+  if (desktop) return desktop.save();
   if (storageCfg().mode === 'folder' && await writeNotesToFolder(state.ui.activeDoc, true)) {
     toast('Saved to “' + storageCfg().folderName + '”.'); flashSaved(); return;
   }
@@ -2935,7 +3025,6 @@ function injectNotesButtons() {
   const IMPORT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M2 15h10"/><path d="m9 18 3-3-3-3"/></svg>';
   const PDF = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h8l6 6v14H6z"/><path d="M14 2v6h6"/><rect x="5" y="12.5" width="14" height="7" rx="1.5" fill="currentColor" stroke="none"/><text x="12" y="18" font-size="5.4" font-weight="700" text-anchor="middle" fill="#fff" stroke="none" font-family="Arial,Helvetica,sans-serif">PDF</text></svg>';
   const TRASH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
-  // (Share-as-HTML now lives on the left sidebar, next to New — see #btnShareHtml wiring in wire().)
   mk('btnSaveNotes', fb, 'Save notes (JSON; auto-saves to your folder when one is set)', SAVE, () => saveNotesNow());
   mk('btnImportNotes', fb, 'Import notes from a JSON file', IMPORT, () => importNotesJSON());
   mk('btnExportPdf', fb, 'Export annotations to PDF', PDF, () => openExport());
@@ -3140,6 +3229,7 @@ function openSettings(note) {
     </div>
     <div class="foot"><button class="btn ghost" id="mCancel">Close</button><button class="btn primary" id="mSave">Save</button></div>
   </div></div>`);
+  if (desktop) desktop.settings(m);
   $('#modalRoot').appendChild(m);
   const close = () => m.remove();
   $('#mClose', m).onclick = close; $('#mCancel', m).onclick = close;
@@ -3155,10 +3245,15 @@ function openSettings(note) {
   { const stE = $('#stExport', m); if (stE) stE.onclick = () => downloadNotesJSON(state.ui.activeDoc); }
   { const stI = $('#stImport', m); if (stI) stI.onclick = () => importNotesJSON(); }
   { const stD = $('#stDisconnect', m); if (stD) stD.onclick = () => { state.settings.storage = { mode: 'browser', folderName: '' }; save(); close(); toast('Folder sync off — notes stay in this browser.'); }; }
-  $('#mSave', m).onclick = () => {
+  $('#mSave', m).onclick = async () => {
+    if (desktop) {
+      try { await desktop.saveSettings(m); }
+      catch (e) { toast(errHint(e.message), 'err'); return; }
+    } else {
+      s.keys.openrouter = $('#kOpenrouter', m).value.trim();
+      s.keys.compat = $('#kCompat', m).value.trim();
+    }
     const defEl = $('.def-radio.on', m); if (defEl) s.provider = defEl.dataset.def;
-    s.keys.openrouter = $('#kOpenrouter', m).value.trim();
-    s.keys.compat = $('#kCompat', m).value.trim();
     s.compatBaseUrl = $('#cBase', m).value.trim();
     s.models.openrouter = $('#mOpenrouter', m).value.trim() || DEFAULT_MODELS.openrouter;
     s.models.openrouterImage = $('#mOpenrouterImg', m).value.trim() || DEFAULT_MODELS.openrouterImage;
@@ -3398,7 +3493,7 @@ function wire() {
   $('#btnCollapseRight').onclick = toggleRight; $('#btnToggleRight').onclick = toggleRight;
   { const sc = $('#scrim'); if (sc) sc.onclick = () => { setPanel('left', false); setPanel('right', false); }; }
   $('#btnSettings').onclick = () => openSettings();
-  $('#newBtn').onclick = () => $('#fileInput').click();
+  $('#newBtn').onclick = desktop ? desktop.open : () => $('#fileInput').click();
   { const sh = $('#btnShareHtml'); if (sh) sh.onclick = () => exportSelfContainedHTML(state.ui.activeDoc); }
   $('#fileInput').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; try { await openFiles(files); } catch (err) { toast('Could not open file: ' + (err && err.message || err), 'err'); } };
   // Drag-and-drop a PDF (and, optionally, its ".notes.json") anywhere on the reader to open them
@@ -3413,7 +3508,7 @@ function wire() {
       rd.addEventListener('drop', async e => {
         stop(e); rd.classList.remove('drop-hint');
         const files = e.dataTransfer && e.dataTransfer.files ? [...e.dataTransfer.files] : [];
-        if (files.length) { try { await openFiles(files); } catch (err) { toast('Could not open dropped files: ' + (err && err.message || err), 'err'); } }
+        if (files.length) { try { if (desktop) await desktop.drop(files); else await openFiles(files); } catch (err) { toast('Could not open dropped files: ' + (err && err.message || err), 'err'); } }
       });
     }
   }
@@ -3508,8 +3603,23 @@ function wire() {
     attachMentions(ci);
   }
   $('#sortSel').onclick = () => { state.ui.sort = state.ui.sort === 'time' ? 'page' : 'time'; $('#sortSel').textContent = state.ui.sort === 'time' ? 'Sorted by time ▾' : 'Sorted by page ▾'; save(); render(); };
-  $('#rdScroll').addEventListener('scroll', () => { if (state.ui.continuous) { const p = currentContinuousPage(); if (p !== state.ui.page) { state.ui.page = p; $('#pageInput').value = p; } } requestAnimationFrame(drawConnector); });
-  $('#notesList').addEventListener('scroll', () => requestAnimationFrame(drawConnector));   // keep the connector pinned to the card as the notes panel scrolls
+  const readerScroll = $('#rdScroll');
+  let scrollFrame = null, readerMoved = false;
+  function syncScroll(event) {
+    if (event.currentTarget === readerScroll) readerMoved = true;
+    if (scrollFrame !== null) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null;
+      if (readerMoved && state.ui.continuous) {
+        const p = currentContinuousPage();
+        if (p !== state.ui.page) { state.ui.page = p; $('#pageInput').value = p; }
+      }
+      readerMoved = false;
+      drawConnector();
+    });
+  }
+  readerScroll.addEventListener('scroll', syncScroll, { passive: true });
+  $('#notesList').addEventListener('scroll', syncScroll, { passive: true });
   // final word on the column transition, so the line lands exactly even if the
   // CSS duration is retuned out from under trackConnector()
   $('#app').addEventListener('transitionend', (e) => {
@@ -3644,6 +3754,12 @@ function applyReadOnly() {
 }
 async function boot() {
   if (PAIR_BUNDLE) initBundleState();
+  if (desktop) {
+    const sample = state.docs.find(d => d.kind === 'sample');
+    if (sample) sample.sha = window.SAMPLE_NOTES_JSON?.document?.sha256;
+    state.settings.keys = { openrouter: '', compat: '' };
+    try { await desktop.loadKeys(); } catch (e) { toast('Could not unlock saved API keys.', 'err'); }
+  }
   // restore actor identity
   ACTORS.you.name = state.settings.actorName || 'You'; ACTORS.you.initials = state.settings.actorInitials || 'YO';
   // First run on a narrow screen: start with the page, not a drawer covering it. Once set, the
@@ -3691,7 +3807,13 @@ async function boot() {
   render(); if (pdfOk) { drawHighlights(); drawPins(); }
   // Pre-cache all page text in the background so AI context retrieval + document search
   // can draw on the whole document (not just visited pages).
-  if (pdfOk) setTimeout(() => { for (let n = 1; n <= numPages; n++) ensurePageText(n).catch(() => {}); detectAndOfferOcr(bootDoc); }, 1200);
+  if (desktop) await desktop.start({
+    openSettings, wireTextDragging,
+    openPdfFile, current: () => state.docs.find(d => d.id === state.ui.activeDoc && !d.trashed), bytes: loadDocBytes, notes: notesJSONForExport, toast,
+    shareHTML: exportSelfContainedHTML,
+    didSave() { save(); renderTree(); flashSaved(); },
+  });
+  if (pdfOk) prepareDocumentText(bootDoc, 1200);
 }
 document.addEventListener('DOMContentLoaded', boot);
 })();

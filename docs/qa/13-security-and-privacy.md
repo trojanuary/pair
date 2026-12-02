@@ -1179,7 +1179,7 @@
 **P1** * Copy * `README.md:174` / `src/app.js:2568`
 
 - **Steps:**
-  1. Read: "Your API key never leaves your browser at rest. It lives in `localStorage`, is sent per request as an override, and is **never** stored on the server or written into exported/shared files."
+  1. Read: "Web API keys are kept in the browser’s `localStorage` and sent per request as an override. The proxy does not persist keys, and exports omit them."
   2. Confirm against SEC-069, SEC-079 and SEC-083.
 - **Expect:** All three sub-claims verified.
 - **Watch:** "never stored on the server" — confirm the serverless functions have no logging of the request body. Inspect `api/ai.js` for any `console.log` of `body` or `key`; there should be none.
@@ -1188,7 +1188,7 @@
 **P1** * Copy * `README.md:166` / `index.html:403-404` / `app.html:135-136`
 
 - **Steps:**
-  1. Read: "Analytics: privacy-friendly, cookieless page analytics (Vercel Web Analytics) — no accounts, no tracking cookies, no personal data, no access to your notes or prompts."
+  1. Read: "Website analytics use cookieless Vercel Web Analytics. The Mac reader runs offline until you request AI or check GitHub for updates."
   2. On the live site, load `/` and `/app`, then check Application → Cookies and Application → Local Storage for anything set by the insights script.
   3. Confirm the only analytics script tags are the two at `index.html:403-404` and `app.html:135-136`.
 - **Expect:** No cookies set. Only `srw_state_v1` and `srw_saveas_tip` in local storage, both written by the app. The landing chip still reads exactly "Cookieless analytics".

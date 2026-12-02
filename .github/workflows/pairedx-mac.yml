@@ -1,0 +1,123 @@
+name: PairedX for Mac
+
+on:
+  push:
+    branches: [mac-app, main]
+    paths: ['desktop/macos/**', '.github/workflows/pairedx-mac.yml', 'src/**', 'app.html', 'assets/**', 'vendor/**']
+  pull_request:
+    paths: ['desktop/macos/**', '.github/workflows/pairedx-mac.yml', 'src/**', 'app.html', 'assets/**', 'vendor/**']
+  workflow_dispatch:
+
+concurrency:
+  group: pairedx-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: desktop/macos
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/macos/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run package -- arm64
+      - name: Package the same reader for the build Mac
+        run: node scripts/package.mjs x64
+      - run: node test/app.mjs write
+        env:
+          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
+      - name: Check AI credential handling, note types and exports
+        run: node test/app.mjs review
+        env:
+          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
+      - name: Check for published updates against the real GitHub endpoint
+        run: node test/app.mjs updates
+        env:
+          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
+      - name: Inspect the saved comments in Apple Preview and PDFKit
+        run: |
+          node test/preview-pages.mjs
+          swift test/pdfkit.swift "dist/proof/Reader proof.pdf" "dist/proof/Later pages.pdf"
+      - name: Save the Apple-edited copy again in PairedX
+        run: node test/app.mjs external
+        env:
+          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
+      - uses: actions/upload-artifact@v4
+        with:
+          name: External-reader-check
+          path: |
+            desktop/macos/dist/proof/Reader proof.pdf
+            desktop/macos/dist/proof/Apple Preview.png
+            desktop/macos/dist/proof/Apple-reviewed.pdf
+            desktop/macos/dist/proof/Reader-roundtrip.pdf
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PairedX-mac-arm64
+          path: desktop/macos/dist/PairedX-mac-arm64.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PairedX-mac-x64
+          path: desktop/macos/dist/PairedX-mac-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Annotated-paper
+          path: desktop/macos/dist/proof/BERT.pdf
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Save-screenshot
+          path: desktop/macos/dist/proof/*.png
+          if-no-files-found: ignore
+
+  reopen:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/macos/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: PairedX-mac-arm64
+          path: desktop/macos/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: Annotated-paper
+          path: desktop/macos/dist/proof
+      - run: ditto -x -k dist/PairedX-mac-arm64.zip dist
+      - name: Reopen the transferred paper and verify saving, scrolling, and sharing on Apple silicon
+        run: |
+          node test/app.mjs read
+          node test/app.mjs write
+          node test/app.mjs review
+        env:
+          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX.app/Contents/MacOS/PairedX
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Reopen-screenshot
+          path: desktop/macos/dist/proof/*.png
+          if-no-files-found: ignore

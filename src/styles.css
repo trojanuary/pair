@@ -81,7 +81,6 @@ svg{display:block}
   border-radius:18px;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 0 0 .5px rgba(255,255,255,.35),
              0 1px 2px rgba(28,34,32,.05),0 16px 38px -24px rgba(28,34,32,.34);
-  backdrop-filter:blur(20px) saturate(1.3);-webkit-backdrop-filter:blur(20px) saturate(1.3);
 }
 
 /* ---------- Left sidebar ---------- */
@@ -181,7 +180,7 @@ svg{display:block}
 .tool.active,.tool.active.hl,.tool.active.shot{background:var(--surface);color:var(--teal-700);box-shadow:var(--shadow-sm)}
 /* pan freely, but leave pinch to initPinch() — the browser's own zoom would magnify the toolbar
    and drawers along with the page, and blur the canvas instead of re-rendering it. */
-.rd-scroll{flex:1;overflow:auto;padding:26px 0 60px;position:relative;touch-action:pan-x pan-y}
+.rd-scroll{flex:1;overflow:auto;padding:26px 0 60px;position:relative;touch-action:pan-x pan-y;background:var(--paper)}
 /* isolate:
    the highlight rects blend with multiply, and a blended element composites
    against whatever group encloses it. Left implicit, that group depends on
@@ -195,7 +194,8 @@ svg{display:block}
    `safe center` centers a page that fits but falls back to start-alignment when it doesn't —
    plain `center` pushes the overflow outside the scroll range, stranding the page's left edge. */
 #contPages{display:flex;flex-direction:column;align-items:center;align-items:safe center;gap:16px}
-.pg{position:relative;background:#fff;box-shadow:var(--shadow);width:max-content}
+.pg{position:relative;background:#fff;box-shadow:var(--shadow);width:max-content;
+  isolation:isolate;content-visibility:auto;overflow-clip-margin:24px}
 .pg>canvas{display:block}
 .icon-btn.active{background:var(--blue-weak);color:var(--blue)}
 .icon-btn.save-btn.saved{color:var(--green-600);background:var(--green-100)}
@@ -734,6 +734,8 @@ svg{display:block}
    leaves the reader 50px — so both asides become drawers that slide over the page.
    `.collapse-left`/`.collapse-right` keep their meaning: present = closed. */
 @media (max-width:820px){
+  /* Drawers overlap the paper here. The side-by-side panels sit on a solid background. */
+  #sidebar,#notes{backdrop-filter:blur(20px) saturate(1.3);-webkit-backdrop-filter:blur(20px) saturate(1.3)}
   #app{grid-template-columns:1fr;transition:none}
   /* bottom rides above the on-screen keyboard: iOS leaves the layout viewport (and 100dvh) at full
      height when the keyboard opens, so a drawer pinned to it hides its own composer underneath. */
