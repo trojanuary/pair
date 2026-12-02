@@ -97,15 +97,30 @@ def release(driver):
     actions.perform()
 
 
+# Scroll the reader panel so arguments[0] sits in its middle. Unlike scrollIntoView(), this never
+# scrolls the page itself, so any shift of the whole app comes from the app, not from the test.
+CENTRE_IN_READER = """
+  const reader = document.getElementById('rdScroll'), box = reader.getBoundingClientRect();
+  const r = arguments[0].getBoundingClientRect();
+  reader.scrollTop += r.top + r.height / 2 - (box.top + box.height / 2);
+"""
+
+
 def wide_line(driver, page):
-    """Viewport points across a wide run of body text on a page, scrolled to the middle of the window."""
-    return driver.execute_script("""
+    """Viewport points across a wide run of body text on a page, scrolled to the middle of the reader."""
+    span = driver.execute_script("""
       const spans = [...document.querySelectorAll(`#contPages .pg[data-page="${arguments[0]}"] .textLayer span`)];
-      const span = spans.find(s => s.getBoundingClientRect().width > 150);
-      span.scrollIntoView({ block: 'center' });
-      const r = span.getBoundingClientRect();
-      return [[Math.round(r.left + 3), Math.round(r.top + r.height / 2)], [Math.round(r.right - 3), Math.round(r.top + r.height / 2)]];
+      return spans.find(s => s.getBoundingClientRect().width > 150);
     """, page)
+    driver.execute_script(CENTRE_IN_READER, span)
+    time.sleep(0.4)
+    left, right, mid = driver.execute_script("const r = arguments[0].getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2];", span)
+    return [(round(left + 3), round(mid)), (round(right - 3), round(mid))]
+
+
+def page_offset(driver):
+    """How far the page itself has scrolled. The app lays out in the window, so this should stay 0."""
+    return driver.execute_script("const s = document.scrollingElement; return [Math.round(s.scrollTop), s.scrollHeight, innerHeight]")
 
 
 def send_note(driver, text):
@@ -221,12 +236,10 @@ def check_selection(driver):
     """, base64.b64encode(pdf["buffer"]).decode(), pdf["name"])
     layer = '#contPages .pg[data-page="1"] .textLayer'
     wait_for(driver, f"return document.querySelector('{layer}')?.textContent.includes('June 2022.')")
-    left, right, mid, bottom = driver.execute_script(f"""
-      const span = [...document.querySelectorAll('{layer} span')].find(s => s.textContent === 'June 2022.');
-      span.scrollIntoView({{ block: 'center' }});
-      const r = span.getBoundingClientRect();
-      return [r.left, r.right, r.top + r.height / 2, r.bottom];
-    """)
+    span = driver.execute_script(f"return [...document.querySelectorAll('{layer} span')].find(s => s.textContent === 'June 2022.')")
+    driver.execute_script(CENTRE_IN_READER, span)
+    time.sleep(0.4)
+    left, right, mid, bottom = driver.execute_script("const r = arguments[0].getBoundingClientRect(); return [r.left, r.right, r.top + r.height / 2, r.bottom];", span)
     # Past the end of the line and just below it: the selection must stay on "June 2022.".
     drag(driver, [(round(left + 1), round(mid)), (round(right + 24), round(mid)), (round(right + 24), round(bottom + 1))])
     time.sleep(0.3)
@@ -236,6 +249,16 @@ def check_selection(driver):
     wait_for(driver, "return !document.getElementById('selPop').classList.contains('hidden')", 5)
     driver.find_element(By.ID, "spHi").click()
     wait_for(driver, "return document.querySelectorAll('#notesList .card').length === 1", 5)
+
+
+def check_find(driver):
+    driver.find_element(By.ID, "btnSearch").click()
+    time.sleep(0.3)
+    driver.switch_to.active_element.send_keys("Transformer" + Keys.ENTER)
+    time.sleep(0.5)
+    driver.switch_to.active_element.send_keys(Keys.ENTER)
+    time.sleep(0.5)
+    assert driver.execute_script("return document.querySelectorAll('.find-hit, mark').length") > 0, "find showed no matches"
 
 
 def main():
@@ -256,14 +279,24 @@ def main():
         driver.get(url + "/app")
         wait_for(driver, "return document.querySelector('.textLayer span')")
         print(f"{args.browser} {driver.capabilities.get('browserVersion')}", flush=True)
+        offsets = [("loaded", page_offset(driver))]
         check_page_policy(driver, url)
+        offsets.append(("page policy", page_offset(driver)))
         print("Page policy: CSP served and enforced, analytics stub allowed, PDF rendered", flush=True)
         check_notes(driver, calls)
+        offsets.append(("notes", page_offset(driver)))
         print("Notes: plain notes sent nothing, @ai sent without web search, MathJax typeset the answer, placeholder fits", flush=True)
         if args.screenshot:
             driver.save_screenshot(str(args.screenshot))
+        check_find(driver)
+        offsets.append(("find", page_offset(driver)))
+        print("Find: matches highlighted", flush=True)
         check_selection(driver)
+        offsets.append(("selection", page_offset(driver)))
         print("Selection: a drag past the line end stayed on its line and became a highlight", flush=True)
+        # [scrollTop, scrollHeight, window height] of the page after each step.
+        assert all(offset[0] == 0 for _, offset in offsets), f"The whole app scrolled out of place: {offsets}"
+        print("Layout: the app stayed in the window throughout", flush=True)
         violations = [v for v in driver.execute_script("return window.violations") if not v.startswith("script-src eval")]
         assert not violations, violations
         print("No CSP violations other than the deliberate eval probe", flush=True)
