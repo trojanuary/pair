@@ -458,11 +458,11 @@
 ### ANN-046 - "Note" with the same text stays a personal note
 **P0** * Functional * `src/app.js:1637 routeAndAct()`
 
-- **Pre:** Same as ANN-045. Reproducible offline (throttle to "Offline" in DevTools) because the router falls back to keyword heuristics.
+- **Pre:** Same as ANN-045, with the Network tab open.
 - **Steps:**
   1. Select a sentence, click **"Note"**.
   2. Type `this bit` and press Enter.
-- **Expect:** The comment is saved to the card and **nothing else happens** - no "Thinking" bubble, no AI reply, no error.
+- **Expect:** The comment is saved to the card and **nothing else happens** - no "Thinking" bubble, no AI reply, no error, and no `/api/ai` request. The composer placeholder reads **"Write a note, or type @ai to ask…"** (after ✦ Ask AI it reads **"Ask AI about this selection…"**).
 - **Watch:** Run ANN-045 and ANN-046 back to back: the *only* difference is which popover button was used. If both behave identically, `askNextId` is broken in one direction or the other.
 
 ### ANN-047 - Card header/location line for a linked-text note
@@ -766,7 +766,7 @@
 - **Pre:** As ANN-079.
 - **Steps:**
   1. Read the toast that appears after the capture.
-- **Expect:** Exactly **"Region captured — ask the AI about it below."** (em dash), on the dark neutral toast background - **not** the red error style.
+- **Expect:** Exactly **"Region captured — ask the AI about it below."** (em dash), on the dark neutral toast background - **not** the red error style. The new card's composer reads **"Ask AI about this figure…"**, and the first message sent there goes to the AI, like **✦ Ask AI**. A second message is a plain note unless it uses `@ai`.
 
 ### ANN-081 - Capture reverts to the Select tool
 **P0** * State * `src/app.js:1078 captureRegion()`

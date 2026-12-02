@@ -58,7 +58,7 @@ function defaultState() {
       models: { ...DEFAULT_MODELS },
       keys: { openrouter: '', compat: '' },
       compatBaseUrl: 'https://api.openai.com/v1',
-      enableVisuals: true, enableWeb: true,
+      enableVisuals: true, enableWeb: false, _toolsDefaulted: true, _webOptIn: true,
       actorName: 'You', actorInitials: 'YO',
       storage: { mode: 'browser', folderName: '' },
       prompts: {},
@@ -84,8 +84,10 @@ function migrateState(s) {
   if (!s.ui.libView) s.ui.libView = 'home';
   if (s.ui.tool === 'text') s.ui.tool = 'cursor';
   if (!s.ui._contDefaulted) { s.ui.continuous = true; s.ui._contDefaulted = true; }
-  // one-time: turn all tools on by default (respects later manual changes via the flag)
-  if (s.settings && !s.settings._toolsDefaulted) { s.settings.enableVisuals = true; s.settings.enableWeb = true; s.settings._toolsDefaulted = true; }
+  // one-time: turn visuals on by default (respects later manual changes via the flag)
+  if (s.settings && !s.settings._toolsDefaulted) { s.settings.enableVisuals = true; s.settings._toolsDefaulted = true; }
+  // one-time: web search is opt-in. It used to default to on, so switch it off once; the reader can turn it back on.
+  if (s.settings && !s.settings._webOptIn) { s.settings.enableWeb = false; s.settings._webOptIn = true; }
   // (per-provider model upgrade removed — providers are now openrouter + compat)
   // Legacy notes carried the file name as their doc label — map them onto the sample doc id.
   if (s.settings && !s.settings.storage) s.settings.storage = { mode: 'browser', folderName: '' };
@@ -1077,6 +1079,7 @@ async function captureRegion(l, t, w, h) {
     caption: figM ? figM[0].trim() : '',
     rects: [{ x: dx / cr.width, y: dy / cr.height, w: dw / cr.width, h: dh / cr.height }],
   });
+  askNextId = ann.id;   // capturing a region is an ask, like “Ask AI”: the next message goes to the AI
   setTool('cursor');
   openRightPanel(ann.id);           // reveal the panel so the captured note is visible
   // drawHighlights too, not just the pin: the captured region persists as a
@@ -1562,7 +1565,7 @@ async function runAgentTool(a, name, args) {
     if (name === 'document_outline') return await agentOutline();
     if (name === 'read_full_document') { let out = ''; for (let n = 1; n <= numPages; n++) { out += `\n\n[Page ${n}]\n` + await ensureText(n); if (out.length > 48000) { out += '\n\n[…truncated…]'; break; } } return out.slice(0, 50000); }
     if (name === 'create_visual') { await generateVisual(a.id, String(args.description || '').trim() || 'A visual that helps explain the selected content.'); const vm = a.messages[a.messages.length - 1]; if (vm && vm.type === 'generated_visual' && !vm.error) return `Generated a ${vm.kind === 'image' ? 'image' : 'diagram'} titled "${vm.title}" — it is now shown to the reader in this thread.${vm.caption ? ' Caption: ' + vm.caption : ''} The reader can already see it — reply with at most ONE short sentence pointing to it (e.g. "Here's the diagram."); do NOT describe its contents or offer other versions.`; return 'The visual could not be generated: ' + ((vm && vm.error) || 'unknown error') + '. Answer in text instead.'; }
-    if (name === 'web_search') return await agentWeb(args.query || '');
+    if (name === 'web_search' && state.settings.enableWeb) return await agentWeb(args.query || '');
   } catch (e) { return 'Tool error: ' + (e.message || e); }
   return 'Unknown tool: ' + name;
 }
@@ -1734,7 +1737,7 @@ function attachMentions(ta) {
   const cs = getComputedStyle(ta);
   ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'textIndent', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth'].forEach(p => { hl.style[p] = cs[p]; });
   hl.style.borderStyle = 'solid'; hl.style.borderColor = 'transparent';
-  const sync = () => { hl.innerHTML = esc(ta.value).replace(/@ai\b/ig, m => `<span class="men">${m}</span>`) + '\n'; hl.scrollTop = ta.scrollTop; };
+  const sync = () => { hl.innerHTML = markAIMention(esc(ta.value)) + '\n'; hl.scrollTop = ta.scrollTop; };
   ta.addEventListener('input', sync);
   ta.addEventListener('scroll', () => { hl.scrollTop = ta.scrollTop; });
   ta._menWired = true; sync();
@@ -1747,35 +1750,37 @@ function focusThreadCompose() {
   go(); requestAnimationFrame(go); setTimeout(go, 60);
 }
 const focusComposer = focusThreadCompose;   // back-compat alias for existing callers
-// Add the user's message to a note and route it (visual request / question / @mention / “Ask AI”).
+// An @ai mention must stand as its own word, so an email address or link containing "@ai" is plain text.
+// The same rule decides what is highlighted and what is sent to the AI.
+const AI_MENTION = /(^|\s)@ai(?=$|\s|[,:;!?]|\.(?:\s|$))/ig;
+function withoutAIMention(text) { return text.replace(AI_MENTION, '$1').trim(); }
+function markAIMention(html) { return html.replace(AI_MENTION, (m, pre) => pre + '<span class="men">' + m.slice(pre.length) + '</span>'); }
+// Add the user's message to a note. Only an explicit @ai or “Ask AI” sends it to the model;
+// any other note, even one ending in a question mark, stays on this device.
 function submitToNote(annId, rawText) {
   const text = (rawText || '').trim();
   const a = state.annotations.find(x => x.id === annId);
   if (!text || !a) return;
   if (a.messages.some(mm => mm.actor === 'you' && mm.type === 'comment' && mm.text === text && (Date.now() - new Date(mm.created_at).getTime()) < 5000)) return;
-  const clean = text.replace(/@ai\b/ig, '').trim();
+  const clean = withoutAIMention(text);
   a.messages.push({ id: uid('m'), actor: 'you', type: 'comment', text: text, created_at: nowISO() });
   a.auto_tags = Array.from(new Set([...(a.auto_tags || []), ...autoTag(text, a.source_type, 'comment')]));
   a.updated_at = nowISO(); save(); render(); focusThreadCompose();
   const forceAsk = askNextId === a.id; askNextId = null;   // user chose “Ask AI” on this note
-  const forceEngage = forceAsk || /@ai\b/i.test(text);     // an explicit @ai / “Ask AI” always engages the model
-  routeAndAct(a, clean || text, clean, forceEngage);
+  if (forceAsk || clean !== text) routeAndAct(a, clean || text, clean);
 }
-// Route a note message via the intent router (a fast model). Falls back to the legacy keyword
-// heuristics only if the router is unreachable (offline / no /api / quota). Leans to "answer" when unsure.
-async function routeAndAct(a, question, clean, forceEngage) {
+// An explicit AI request: the intent router (a fast model) decides between a visual and an answer.
+// If the router is unreachable (offline / no /api / quota), a keyword check decides instead.
+async function routeAndAct(a, question, clean) {
   let route;
   try {
     route = await routeMessage(a, question);
   } catch (e) {
-    const wantAI = forceEngage || /\?\s*$/.test(question) || /^(explain|summar|derive|what|why|how|does|is|are|prove|show|compare)/i.test(clean || '');
-    route = { intent: isVisualRequest(clean || question) ? 'visual' : wantAI ? 'answer' : 'note', visual_type: 'image', tags: [] };
+    route = { intent: isVisualRequest(clean || question) ? 'visual' : 'answer', visual_type: 'image', tags: [] };
   }
-  if (forceEngage && route.intent === 'note') route.intent = 'answer';   // @ai overrides a "personal note" call
   if (route.tags && route.tags.length) a.auto_tags = Array.from(new Set([...(a.auto_tags || []), ...route.tags]));
   if (route.intent === 'visual') generateVisual(a.id, question, route.visual_type);
-  else if (route.intent === 'answer') askAI(a.id, question);
-  else { save(); render(); }   // keep as a personal note — the comment is already saved; persist any tags
+  else askAI(a.id, question);   // the reader asked, so a "note" classification still gets an answer
 }
 // Recognize a request to CREATE a visual (image or diagram) — a visual noun + a make/turn-into verb.
 function isVisualRequest(t) {
@@ -2010,7 +2015,7 @@ function compactCard(a) {
   let previews = items.map(({ m, tag }) => {
     const tagHTML = tag === 'ai' ? '<span class="cc-tag ai">AI</span>' : tag === 'you' ? '<span class="cc-tag you">You</span>' : '';
     if (full) return `<div class="msg cc-full">${tagHTML}${fullMsgHTML(m)}</div>`;
-    return `<div class="msg clamp">${tagHTML}${esc(plainPreview(msgPreviewText(m))).replace(/@ai\b/ig, x => `<span class="men">${x}</span>`)}</div>`;
+    return `<div class="msg clamp">${tagHTML}${markAIMention(esc(plainPreview(msgPreviewText(m))))}</div>`;
   }).join('');
   if (!previews && a.selected_text) previews = `<div class="msg clamp">${esc(a.selected_text)}</div>`;
   const wrap = el(`<div class="card compact k-${cardKind(a)} ${a.resolved ? 'isres' : ''}" data-ann="${a.id}">
@@ -2050,7 +2055,7 @@ function annCard(a) {
   }
   // Inline thread composer — reply / ask a follow-up right inside the note (no detached bottom bar).
   const compose = `<div class="thread-compose">
-    <div class="men-box"><div class="men-hl" aria-hidden="true"></div><textarea class="tc-input men-input" rows="1" placeholder="Reply or ask a follow-up…"></textarea></div>
+    <div class="men-box"><div class="men-hl" aria-hidden="true"></div><textarea class="tc-input men-input" rows="1" placeholder="${askNextId !== a.id ? 'Write a note, or type @ai to ask…' : a.source_type === 'screenshot' ? 'Ask AI about this figure…' : 'Ask AI about this selection…'}"></textarea></div>
     <button class="tc-send" title="Send"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button>
   </div>`;
   const wrap = el(`<div class="card sel k-${cardKind(a)} ${a.resolved ? 'isres' : ''}" data-ann="${a.id}">
@@ -2086,14 +2091,13 @@ function traceHTML(m) {
 }
 function mdInline(s) {
   // s is ALREADY html-escaped. Apply inline markdown (code, links, bold, italic, mentions).
-  return s
+  return markAIMention(s
     .replace(/`([^`\n]+)`/g, '<code>$1</code>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="cite">$1</a>')
     .replace(/\*\*([^\n]+?)\*\*/g, '<b>$1</b>')
     .replace(/__([^\n]+?)__/g, '<b>$1</b>')
     .replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\w)/g, '$1<i>$2</i>')
-    .replace(/(^|[^_\w])_(?!\s)([^_\n]+?)(?<!\s)_(?!\w)/g, '$1<i>$2</i>')
-    .replace(/@ai\b/ig, x => `<span class="men">${x}</span>`);
+    .replace(/(^|[^_\w])_(?!\s)([^_\n]+?)(?<!\s)_(?!\w)/g, '$1<i>$2</i>'));
 }
 function mdLite(t) {
   // Block-aware markdown -> HTML: headers, tables, ordered/unordered lists, blockquotes, rules,
@@ -2170,7 +2174,7 @@ function mdRich(t) { return richSegments(t, run => { const { s, store } = protec
 function commentHTML(t) {
   return richSegments(t, run => {
     const { s, store } = protectMath(run);
-    const html = esc(s).replace(/@ai\b/ig, x => `<span class="men">${x}</span>`).replace(/\n/g, '<br>');
+    const html = markAIMention(esc(s)).replace(/\n/g, '<br>');
     return restoreRich(html, store);
   });
 }
@@ -2300,7 +2304,7 @@ function saveAndReask(annId, msgId) {
   const idx = a.messages.findIndex(x => x.id === msgId);
   while (idx + 1 < a.messages.length && a.messages[idx + 1].actor === 'ai') a.messages.splice(idx + 1, 1);
   state.ui.editing = null; a.updated_at = nowISO(); save(); render();
-  askAI(annId, newText.replace(/@ai\b/ig, '').trim() || newText);
+  askAI(annId, withoutAIMention(newText) || newText);
 }
 function confirmDialog(message, opts) {
   opts = opts || {};
@@ -2815,7 +2819,7 @@ const PROMPT_META = {
   image: { label: 'Images & diagrams', desc: 'Decides whether a request becomes a diagram or an image, and how. The strict-JSON output contract is always enforced automatically, so you can safely reword the guidance.' },
   diagram: { label: 'Diagram (text fallback)', desc: 'Redraws a monospace/ASCII diagram when the visual planner returns an empty one.' },
   web: { label: 'Web search', desc: 'System prompt for the web-search tool (used when “Allow external web search” is on).' },
-  router: { label: 'Intent router', desc: 'A fast, cheap first-pass model decides whether a note message is a question for the AI, a request for a visual (image vs diagram), or a personal note — replacing the old keyword heuristics. Typing @ai always routes to the AI regardless.' },
+  router: { label: 'Intent router', desc: 'A fast, cheap first-pass model decides whether an @ai or Ask AI message wants an answer or a visual (image vs diagram). Plain notes never reach it. If it calls a message a personal note, the AI answers anyway.' },
 };
 function promptFor(key) {
   const o = state.settings && state.settings.prompts;

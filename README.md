@@ -76,7 +76,7 @@ Any one of these exists somewhere — having them **together** is the wedge. (We
 - **Comment** — click anywhere on the page to drop a point comment.
 - **Screenshot** — box a figure or equation to capture it (works in single-page and continuous scroll).
 
-**3. Ask the AI.** In any note, type a question (or just `@ai`) and send. The answer renders with math/code and stays linked to the source; open **“Show the agent’s work”** to see which tools it used.
+**3. Ask the AI.** Select a passage and choose **Ask AI**, use the document question box, or type `@ai` in a note. The answer renders with math and code and stays linked to the source. Open **“Show the agent’s work”** to see which tools it used.
 
 <div align="center"><img src="docs/screenshots/05-ai-answer.framed.png" alt="A source-linked AI answer with rendered LaTeX and a provenance panel" width="410"></div>
 
@@ -161,7 +161,8 @@ make_sample_pdf.py    # generates the sample paper
 ## Privacy & keys
 
 - **We never see your PDF.** Your documents and notes live in your browser (and any folder you choose) — the app has no backend database and never uploads your file.
-- **AI questions go to your model provider.** When you ask the AI, your question *plus the passage or figure you selected* is sent through the app’s `/api` proxy to your chosen model (OpenRouter by default) to generate the answer. The proxy doesn’t store it; the provider processes it under its own policy — on OpenRouter you can tighten data retention in your account settings.
+- **Notes stay local until you ask the AI.** Plain notes never leave your browser, even ones phrased as questions. Only **Ask AI**, the document question box, or an `@ai` mention sends your question *plus the passage or figure you selected* through the app’s `/api` proxy to your chosen model (OpenRouter by default). For a harder question the agent may also send text from other pages. The proxy doesn’t store it; the provider processes it under its own policy — on OpenRouter you can tighten data retention in your account settings.
+- **Web search is off by default.** Turn on **Settings → AI & Tools → Allow external web search** to let the model search the web while it answers.
 - **Keys** you enter stay in `localStorage` and are sent per-request as an override — never persisted server-side, never exposed to other users.
 - **Analytics:** privacy-friendly, cookieless page analytics (Vercel Web Analytics) — no accounts, no tracking cookies, no personal data, no access to your notes or prompts.
 

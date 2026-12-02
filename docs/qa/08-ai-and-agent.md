@@ -9,7 +9,7 @@
 | **Primary code** | `src/app.js:1234-1298` (providers + router), `src/app.js:1299-1385` (context + direct ask), `src/app.js:1386-1510` (agent loop + tools), `src/app.js:1511-1598` (visuals + error hints), `src/app.js:1599-1677` (mentions + routing), `src/app.js:1794-1831` (message rendering), `src/app.js:1939-2082` (trace + render stack), `api/ai.js`, `api/ai-image.js`, `app.html:106-123`, `src/styles.css:203-274, 305-324, 619-630` |
 | **Checks** | 130 |
 
-**Standing pre-conditions** (assume for every check unless the check overrides them): desktop Chromium, window > 1100 px, both side panels expanded, the app served **with the serverless functions running** (`vercel dev`, or the deployed preview - see `00-test-plan.md` §4.2; a plain static server has no `/api` and every AI check fails by design). The bundled sample **"BERT — Devlin et al. 2019 (NAACL).pdf"** is open, all 16 pages have finished background text extraction (wait ~5 s after load), Settings → AI & Tools is at its shipped defaults (Default = **OpenRouter**, no BYO key, **both** tool toggles ON), and Templates are unmodified. "Fresh profile" means `localStorage` key `srw_state_v1` cleared and the page reloaded.
+**Standing pre-conditions** (assume for every check unless the check overrides them): desktop Chromium, window > 1100 px, both side panels expanded, the app served **with the serverless functions running** (`vercel dev`, or the deployed preview - see `00-test-plan.md` §4.2; a plain static server has no `/api` and every AI check fails by design). The bundled sample **"BERT — Devlin et al. 2019 (NAACL).pdf"** is open, all 16 pages have finished background text extraction (wait ~5 s after load), Settings → AI & Tools is at its shipped defaults (Default = **OpenRouter**, no BYO key, **"Enable generated visuals" ON, "Allow external web search" OFF**; checks that need web search turn it on in their Pre), and Templates are unmodified. "Ask `…`" means: select the text and choose **✦ Ask AI** (or capture a region, or prefix the message with `@ai`), then send - a plain note never reaches the model (AI-015). "Fresh profile" means `localStorage` key `srw_state_v1` cleared and the page reloaded.
 
 **Tooling you will need constantly:** DevTools → **Network**, filtered to `ai`. Every AI action produces one or more `POST /api/ai` (and possibly `/api/ai-image`) requests; the **Payload** tab is the only way to see what the app actually sent. Keep it open for the whole run.
 
@@ -146,51 +146,52 @@
 
 ## 2. The intent router
 
-### AI-012 - Every note message hits the router first, on the router model
-**P0** * Functional * `src/app.js:1637 routeAndAct()`, `src/app.js:1282 routeMessage()`, `src/app.js:1264 aiClassify()`
+### AI-012 - Only an explicit request reaches the router, on the router model
+**P0** * Functional * `src/app.js submitToNote()`, `src/app.js routeAndAct()`, `src/app.js routeMessage()`, `src/app.js aiClassify()`
 
 - **Pre:** Network tab open, filtered to `ai`.
 - **Steps:**
-  1. Select a sentence, choose **"Note"** from the popover, type `interesting` and press Enter.
-  2. Read the requests in order.
-- **Expect:** Exactly **one** `POST /api/ai` fires immediately, with `"model":"openai/gpt-5.4-mini"` (the *router* model, not `openai/gpt-5.4`), `"maxTokens":220`, `"mode":"text"` and a `system` equal to the Templates → "Intent router" prompt. No second request follows (the router should classify this as `note`).
-- **Watch:** The router runs **before** the comment is routed but **after** it is already saved and rendered (`src/app.js:1628-1633`), so the user's comment must appear instantly, even while the router request is in flight. If the comment only appears after the router responds, latency is leaking into the note-taking path.
+  1. Select a sentence, choose **"Note"** from the popover, type `Why do they mask 15% of tokens?` and press Enter.
+  2. In the same note, send `@ai Why do they mask 15% of tokens?`.
+  3. Read the requests in order.
+- **Expect:** Step 1 fires **no** request at all - a plain note stays on the device even when it is phrased as a question. Step 2 fires a `POST /api/ai` immediately, with `"model":"openai/gpt-5.4-mini"` (the *router* model, not `openai/gpt-5.4`), `"maxTokens":220`, `"mode":"text"` and a `system` equal to the Templates → "Intent router" prompt, followed by the answer request.
+- **Watch:** The router runs **after** the comment is already saved and rendered, so the user's comment must appear instantly, even while the router request is in flight. If the comment only appears after the router responds, latency is leaking into the note-taking path.
 
 ### AI-013 - The router payload describes the anchor, the excerpt and the thread
 **P1** * Functional * `src/app.js:1286-1292 routeMessage()`
 
 - **Pre:** A text-selection note with one existing question and one existing answer.
 - **Steps:**
-  1. Type a follow-up (`and how does that compare to ELMo?`) and send.
+  1. Type a follow-up (`@ai and how does that compare to ELMo?`) and send.
   2. Read the router request's `user` field.
 - **Expect:** It contains, in order: a line starting `The note is anchored to a text selection (page N` (plus `, <section>` when a section was detected); `Selected excerpt: """…"""` truncated at **300** characters; `Earlier in this note:` with the prior turns truncated at **500** characters; and finally `The reader just wrote: """and how does that compare to ELMo?"""`.
 - **Watch:** For a screenshot note the phrase must be **"a captured figure/screenshot"**; for a document-level note (bottom composer) it must be **"the whole document"**. A wrong descriptor makes the router classify document questions as personal notes.
 
 ### AI-014 - intent "answer" produces a full AI reply
-**P0** * Functional * `src/app.js:1648 routeAndAct()`, `src/app.js:1351 askAI()`
+**P0** * Functional * `src/app.js routeAndAct()`, `src/app.js askAI()`
 
 - **Pre:** Any text selection note.
 - **Steps:**
-  1. Type `Why do they mask 15% of tokens?` and send.
+  1. Type `@ai Why do they mask 15% of tokens?` and send.
 - **Expect:** The router request completes, then a second request fires and a pending AI reply appears in the thread within ~1 s of the router response. The note card's background switches to the AI tint (`.card.k-ai`, `#F2EFF8`).
 - **Watch:** The pending bubble is created inside `askAI()` **before** any network call, so the "Thinking…" state must appear immediately after the router returns. A visible dead gap means the router response is being awaited twice.
 
-### AI-015 - intent "note" leaves a personal comment and calls no model
-**P0** * Functional * `src/app.js:1649 routeAndAct()`
+### AI-015 - A plain note calls no model at all
+**P0** * Privacy * `src/app.js submitToNote()`, `src/app.js withoutAIMention()`
 
-- **Pre:** Any note.
+- **Pre:** Any note. Network tab open.
 - **Steps:**
-  1. Send each of these separately, waiting for the network to settle: `interesting`, `revisit this`, `todo: check ref 12`, `my take: this is the key result`.
-- **Expect:** Each becomes a plain comment with **no** AI reply and **no** second `/api/ai` request. The card stays a non-AI card (`.card.k-hl`) unless a previous answer already made it AI.
-- **Watch:** This is the single most valuable router behaviour - a chatty router that answers "interesting" makes the app unusable as a note-taker. Test at least four phrasings; a regression usually shows as *some* bare reactions being answered.
+  1. Send each of these separately, waiting for the network to settle: `interesting`, `revisit this`, `Why is the [CLS] token used?`, `explain the masking ratio`, `email bob@ai-lab.org about this`, `see https://example.com/@ai`.
+- **Expect:** Each becomes a plain comment with **no** AI reply and **no** `/api/ai` request of any kind - not even the router. The card stays a non-AI card (`.card.k-hl`) unless a previous answer already made it AI.
+- **Watch:** This is the privacy promise in the README ("Notes stay local until you ask the AI"). A regression usually shows as questions or email addresses being sent. `@ai` only counts as a standalone word.
 
 ### AI-016 - intent "visual" routes to the visual generator with a type hint
 **P1** * Functional * `src/app.js:1647 routeAndAct()`, `src/app.js:1535 generateVisual()`
 
 - **Pre:** Selection over the architecture description; "Enable generated visuals" ON.
 - **Steps:**
-  1. Send `draw the pre-training and fine-tuning pipeline as a diagram`.
-  2. Then, on a new note, send `illustrate a hairpin vortex as a hand-drawn sketch`.
+  1. Send `@ai draw the pre-training and fine-tuning pipeline as a diagram`.
+  2. Then, on a new note, send `@ai illustrate a hairpin vortex as a hand-drawn sketch`.
 - **Expect:** Both produce a **generated visual** message (violet **"Generated image"** or **"Diagram"** badge), not a text answer. The first should land on the ASCII diagram; the second on an image (a `POST /api/ai-image` fires). No `mode:"agent"` request is made in either case - the router shortcuts straight past the agent.
 - **Watch:** `parseRoute()` maps `visual_type` to `image` only for `/image|picture|photo|illustrat|draw|sketch|hand/i`; everything else becomes `diagram`. `generateVisual` then **forces** `plan.format` from that hint (`src/app.js:1563`), overriding the planner's own judgement.
 
@@ -200,7 +201,7 @@
 - **Pre:** DevTools open; you will stub the router response.
 - **Steps:**
   1. Override `/api/ai` responses for the router call (DevTools → Network → Request blocking is not enough; use a local `vercel dev` and temporarily return `Here you go: {"intent":"ANSWER-ish","tags":"nope"}` from `chatCall`, or use a Fetch interceptor snippet in the console).
-  2. Send a question.
+  2. Send an `@ai` question.
 - **Expect:** The prose wrapper is ignored (`parseRoute` re-scans for the first `{…}` block), the unrecognised intent falls through to **`answer`**, and `tags` - not an array - is dropped to `[]`. No JSON text ever appears in the note. Same for a completely empty router response.
 - **Watch:** `parseRoute` never throws: `JSON.parse` failures are caught and the regex fallback is optional. If a change makes it throw, `routeAndAct`'s `catch` turns *every* message into the keyword heuristic - subtle and easy to miss.
 
@@ -209,7 +210,7 @@
 
 - **Pre:** A note with no tags.
 - **Steps:**
-  1. Send `is this the same as the ELMo objective?`.
+  1. Send `@ai is this the same as the ELMo objective?`.
   2. Inspect the tag row on the note card.
 - **Expect:** At most **two** router tags appear as pills, deduplicated against any existing tags. Unknown tag names get the default pill class (`claim` styling); known ones (`Question`, `Definition`, `Summary`, `Action item`, `Confusion`…) get their own colour via `TAG_CLASS` (`src/app.js:1230`). Each pill has a "×" remove affordance and the row ends with **"+ tag"**.
 - **Watch:** Non-string or empty entries are filtered out before the `slice(0, 2)`. A router returning `["Question","Question"]` must not produce two identical pills - the `Set` in `routeAndAct` deduplicates.
@@ -219,10 +220,10 @@
 
 - **Pre:** Any note.
 - **Steps:**
-  1. Send `interesting` - confirm no AI reply (AI-015).
+  1. Send `interesting` - confirm no request and no AI reply (AI-015).
   2. Send `@ai interesting`.
 - **Expect:** The second message *does* get an AI reply. The stored comment still displays the literal text "@ai interesting" with **@ai** rendered blue and bold; the question sent to the model has `@ai` stripped (see AI-116).
-- **Watch:** `forceEngage` only upgrades `note` → `answer`. If the router says `visual`, `@ai` must **not** downgrade it to a text answer.
+- **Watch:** A router `note` classification is answered anyway, because the reader asked. If the router says `visual`, `@ai` must **not** downgrade it to a text answer.
 
 ### AI-020 - "✦ Ask AI" forces engagement for exactly one message
 **P0** * State * `src/app.js:894`, `src/app.js:1631 submitToNote()`
@@ -234,15 +235,15 @@
 - **Expect:** The first gets an AI answer (the `askNextId` flag forces it). The second does **not** - `askNextId` is cleared on first use. Choosing **"Note"** instead of "Ask AI" must not force anything.
 - **Watch:** `askNextId` is a module-level single slot. Create note A with "Ask AI", then create note B with "Note" **without** typing in A, then type in B: B must not steal A's forced ask. (Creating B sets `askNextId = null`, so A's forcing is silently lost too - document whichever behaviour you observe.)
 
-### AI-021 - A dead router falls back to keyword heuristics, silently
-**P1** * Edge * `src/app.js:1641-1644 routeAndAct()`
+### AI-021 - A dead router falls back to a keyword check, silently
+**P1** * Edge * `src/app.js routeAndAct()`
 
 - **Pre:** DevTools → Network → **Block request URL** `*/api/ai*` (or go offline).
 - **Steps:**
   1. Send `interesting` → observe.
-  2. Send `Why is the [CLS] token used?` → observe.
-  3. Send `draw the encoder stack` → observe.
-- **Expect:** No error toast for the routing itself. (1) stays a personal note. (2) matches `/\?\s*$/` → an AI answer is attempted (which then fails with the network error - AI-123). (3) matches `isVisualRequest` → a visual is attempted. The fallback is invisible to the user apart from the downstream failure.
+  2. Send `@ai Why is the [CLS] token used?` → observe.
+  3. Send `@ai draw the encoder stack` → observe.
+- **Expect:** No error toast for the routing itself. (1) stays a personal note without attempting any request. (2) is not a visual request → an AI answer is attempted (which then fails with the network error - AI-123). (3) matches `isVisualRequest` → a visual is attempted. The fallback is invisible to the user apart from the downstream failure.
 - **Watch:** The fallback lives in a `catch` around `routeMessage` only. A router that returns HTTP 200 with garbage does **not** hit the fallback (that is AI-017's path).
 
 ### AI-022 - The keyword fallback recognises natural visual phrasings
@@ -250,9 +251,9 @@
 
 - **Pre:** Router blocked as in AI-021.
 - **Steps:**
-  1. Send each on its own note: `draw the architecture`, `a picture of the encoder`, `illustrate this`, `show me a flowchart of fine-tuning`, `turn this into a diagram`.
+  1. Send each on its own note, prefixed with `@ai `: `draw the architecture`, `a picture of the encoder`, `illustrate this`, `show me a flowchart of fine-tuning`, `turn this into a diagram`.
 - **Expect:** All five are treated as visual requests (a `generated_visual` message is created / attempted). The historic bug was requiring **both** a visual noun and a make-verb, which dropped `draw the architecture` and `a picture of the encoder` on the floor.
-- **Watch:** Verify a negative too: `the results in figure 3 are surprising` starts with "the" + the noun "figure" and therefore **matches** `leadNoun` - it is misrouted to a visual. That false positive is expected today; it only bites while the router is unreachable.
+- **Watch:** Verify a negative too: `@ai the results in figure 3 are surprising` starts with "the" + the noun "figure" and therefore **matches** `leadNoun` - it is misrouted to a visual. That false positive is expected today; it only bites while the router is unreachable.
 
 ### AI-023 - The router is skipped entirely by "Save & re-ask AI"
 **P1** * Functional * `src/app.js:2165 saveAndReask()`
