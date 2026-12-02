@@ -42,6 +42,10 @@ jobs:
         run: node test/app.mjs review
         env:
           PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
+      - name: Check for published updates against the real GitHub endpoint
+        run: node test/app.mjs updates
+        env:
+          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
       - name: Inspect the saved comments in Apple Preview and PDFKit
         run: swift test/pdfkit.swift "dist/proof/Reader proof.pdf"
       - name: Save the Apple-edited copy again in PairedX

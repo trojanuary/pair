@@ -26,7 +26,9 @@ await fs.mkdir(fixture, { recursive: true });
 async function launch(test) {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'pairedx-app-'));
   const log = path.join(profile, 'network-trace.json');
-  const args = ['--user-data-dir=' + profile, '--log-net-log=' + log, '--host-resolver-rules=MAP * ~NOTFOUND'];
+  const checkingGitHub = phase === 'updates';
+  const resolver = checkingGitHub ? 'MAP * ~NOTFOUND, EXCLUDE api.github.com' : 'MAP * ~NOTFOUND';
+  const args = ['--user-data-dir=' + profile, '--log-net-log=' + log, '--host-resolver-rules=' + resolver];
   if (process.platform === 'linux') args.push('--no-sandbox', '--disable-gpu');
   if (!packed) args.unshift(path.join(desktop, 'dist/app'));
   const app = await electron.launch({ executablePath: packed || require('electron'), args, timeout: 45000 });
@@ -44,7 +46,8 @@ async function launch(test) {
     try {
       const trace = JSON.parse(await fs.readFile(log, 'utf8'));
       const outbound = trace.events.filter(e => /^https?:/i.test(e.params?.url || ''));
-      assert.deepEqual([...new Set(outbound.map(e => new URL(e.params.url).origin + new URL(e.params.url).pathname))], [], 'Unexpected external request in Chromium network trace');
+      const origins = [...new Set(outbound.map(e => new URL(e.params.url).origin))];
+      assert.deepEqual(origins, checkingGitHub ? ['https://api.github.com'] : [], 'Unexpected external request in Chromium network trace');
     } finally { await fs.rm(profile, { recursive: true, force: true }); }
   }
 }
@@ -221,9 +224,19 @@ async function checkOfflineOCR(app, page) {
   await page.waitForFunction(() => /OFFLINE\s*READER/i.test(document.querySelector('#contPages .textLayer')?.textContent), null, { timeout: 45000 });
 }
 
-if (!['write', 'read', 'both', 'review', 'external'].includes(phase)) throw new Error('Expected write, read, both, review, or external');
+async function checkPublishedUpdate(app) {
+  const message = await app.evaluate(({ dialog, Menu }) => new Promise(resolve => {
+    dialog.showMessageBox = async options => { resolve(options.message); return { response: 1 }; };
+    Menu.getApplicationMenu().getMenuItemById('check-updates').click();
+  }));
+  assert.match(message, /PairedX is up to date|PairedX build [0-9]+ is available/);
+  console.log('The native update menu reached the public GitHub workflow:', message);
+}
+
+if (!['write', 'read', 'both', 'review', 'external', 'updates'].includes(phase)) throw new Error('Unknown app test phase');
 if (phase === 'write' || phase === 'both') await launch(write);
 if (phase === 'read' || phase === 'both') await launch(read);
 if (phase === 'review') await launch((app, page) => review(app, page, { fixture, original, openFile }));
+if (phase === 'updates') await launch(checkPublishedUpdate);
 if (phase === 'external') await launch((app, page) => externalReview(app, page, { fixture, openFile }));
 console.log('Electron reader check passed (' + phase + ').');
