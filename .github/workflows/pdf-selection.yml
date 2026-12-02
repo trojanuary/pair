@@ -2,9 +2,9 @@ name: PDF text selection
 
 on:
   push:
-    paths: ['src/**', 'app.html', 'vendor/**', 'tests/pdf_selection.py', '.github/workflows/pdf-selection.yml']
+    paths: ['src/**', 'app.html', 'package.json', 'vendor/**', 'tests/pdf_selection.py', '.github/workflows/pdf-selection.yml']
   pull_request:
-    paths: ['src/**', 'app.html', 'vendor/**', 'tests/pdf_selection.py', '.github/workflows/pdf-selection.yml']
+    paths: ['src/**', 'app.html', 'package.json', 'vendor/**', 'tests/pdf_selection.py', '.github/workflows/pdf-selection.yml']
   workflow_dispatch:
 
 permissions:

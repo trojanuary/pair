@@ -7,6 +7,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 from reportlab.pdfgen.canvas import Canvas
@@ -52,6 +53,16 @@ def paper():
 
 
 def open_paper(page, url):
+    host = urlsplit(url).netloc
+
+    def local_only(route):
+        target = urlsplit(route.request.url)
+        if target.scheme in ("blob", "data") or target.netloc == host:
+            route.continue_()
+        else:
+            route.abort()
+
+    page.route("**/*", local_only)
     page.goto(url, wait_until="domcontentloaded")
     layer = page.locator('#contPages .pg[data-page="1"] .textLayer')
     expect(layer).to_contain_text("BERT", timeout=25000)
