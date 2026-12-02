@@ -87,6 +87,12 @@ export async function checkTextDragging(app, page, fixture, openFile) {
   assert.equal(await selected(), 'Annual meeting, January 2017.');
   await page.mouse.up();
   await cards.nth(1).waitFor();
+  const notice = page.locator('#toasts .toast').filter({ hasText: 'Highlighted' }).last();
+  await notice.waitFor();
+  assert.ok(await notice.evaluate(el => {
+    const b = el.getBoundingClientRect();
+    return !document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('#toasts');
+  }), 'A status notification intercepted the next drag');
   await page.locator('#btnSaveNotes').click();
   await page.locator('#btnSaveNotes.saved').waitFor();
   const saved = await documents.readDocument(await fs.readFile(file));

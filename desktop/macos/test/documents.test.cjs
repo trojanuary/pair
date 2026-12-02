@@ -87,7 +87,10 @@ test('retains external comment edits, deletions and reply links across repeated 
   const mark = annots.lookup(1);
   mark.set(name('Contents'), PDFHexString.fromText('Edited by another reader.'));
   mark.delete(name('PairedXDocument'));
-  annots.remove(2);
+  for (let i = annots.size() - 1; i >= 0; i--) {
+    const a = annots.lookup(i);
+    if ([name('PairedXNoteID'), name('PairedXFigureNoteID')].some(k => a.lookup(k)?.decodeText?.() === 'ann_figure')) annots.remove(i);
+  }
   page.node.addAnnot(pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: 'Text', Rect: [5, 5, 15, 15], IRT: parent })));
   pdf.catalog.delete(name('PairedXWorkspace'));
   let bytes = await pdf.save();
@@ -121,4 +124,49 @@ test('recovers rich notes from surviving native annotations after PDFKit-style m
   const thread = recovered.annotations.find(a => a.id === note.id).messages;
   assert.deepEqual(thread.slice(0, 2), note.messages);
   assert.equal(thread.at(-1).text, 'A native revision.');
+});
+
+test('a figure discussion stays one editable thread across native sticky edits, replies and deletions', async () => {
+  const input = await sample(), id = digest(input), key = PDFName.of;
+  const figure = { ...note, id: 'figure', source_type: 'screenshot', screenshot: 'data:image/png;base64,YQ==' };
+  const saved = await writeDocument(input, id, [figure]);
+  assert.deepEqual((await readDocument(saved)).annotations, [figure]);
+  for (const removed of [null, 'Square', 'Text']) {
+    const pdf = await PDFDocument.load(saved), page = pdf.getPages()[0], marks = page.node.Annots();
+    pdf.catalog.delete(key('Names'));
+    pdf.catalog.delete(key('PairedXWorkspace'));
+    for (let i = marks.size() - 1; i >= 0; i--) {
+      const mark = marks.lookup(i);
+      if (!mark.has(key('PairedXDocument'))) continue;
+      mark.delete(key('NM')); // PDFKit may keep only the private strings.
+      const subtype = mark.lookup(key('Subtype'));
+      if (removed && subtype === key(removed)) { marks.remove(i); continue; }
+      if (subtype === key('Text')) {
+        assert.match(mark.lookup(key('Contents')).decodeText(), /Which evidence/);
+        mark.set(key('Contents'), PDFHexString.fromText('Edited in the sidebar.'));
+        page.node.addAnnot(pdf.context.register(pdf.context.obj({
+          Type: 'Annot', Subtype: 'Text', Rect: [30, 40, 45, 55], IRT: marks.get(i),
+          Contents: PDFHexString.fromText('Independent reply'),
+        })));
+      }
+    }
+    let bytes = await pdf.save();
+    for (let repeat = 0; repeat < 2; repeat++) {
+      const opened = await readDocument(bytes);
+      assert.equal(opened.annotations.length, 1);
+      const [restored] = opened.annotations;
+      assert.equal(restored.screenshot, figure.screenshot);
+      assert.equal(restored.nativeFigurePart, removed === 'Square' ? 'comment' : removed === 'Text' ? 'outline' : undefined);
+      const edits = restored.messages.filter(m => m.actor === 'pdf_reviewer');
+      assert.deepEqual(edits.map(m => m.text), removed === 'Text' ? [] : ['Edited in the sidebar.']);
+      bytes = await writeDocument(opened.bytes, id, opened.annotations);
+      const again = await PDFDocument.load(bytes);
+      const all = again.getPages()[0].node.Annots().asArray().map(ref => again.context.lookup(ref));
+      assert.equal(all.filter(a => a.has(key('PairedXDocument'))).length, removed ? 1 : 2);
+      if (removed !== 'Text') {
+        const reply = all.find(a => a.lookup(key('Contents'))?.decodeText?.() === 'Independent reply');
+        assert.equal(reply.lookup(key('IRT')).lookup(key('PairedXFigureNoteID')).decodeText(), figure.id);
+      }
+    }
+  }
 });

@@ -21,6 +21,7 @@ guard let paper = PDFDocument(url: input), let page = paper.page(at: 0) else { f
 let owned = page.annotations.filter { $0.userName == "PairedX" }
 guard let highlight = owned.first(where: { $0.type == "Highlight" }),
       let square = owned.first(where: { $0.type == "Square" }),
+      let figureNote = owned.first(where: { $0.type == "Text" && $0.contents?.contains("What does this captured figure show?") == true }),
       let comment = owned.first(where: { $0.type == "Text" && $0.contents?.contains("Cross-reader sticky note") == true })
 else { fatalError("Apple PDFKit did not find the highlight, screenshot rectangle and sticky note") }
 try require(paper.pageCount == 16 && !square.bounds.isEmpty && !comment.bounds.isEmpty, "Missing page or markup bounds")
@@ -77,6 +78,7 @@ if let id = previewWindow {
 // Save a separate copy like an independent reviewer: amend an existing note, remove the
 // document-level note, and add a brand-new sticky. Keep the app's original fixture untouched.
 highlight.contents = "Independent reviewer changed the highlight."
+figureNote.contents = "Independent reviewer changed the figure discussion."
 guard let documentNote = owned.first(where: { $0.type == "Text" && $0.contents?.contains("What does the paper say on page two?") == true })
 else { fatalError("Missing the document-level annotation") }
 page.removeAnnotation(documentNote)
@@ -87,7 +89,8 @@ page.addAnnotation(extra)
 let reviewedURL = output.appendingPathComponent("Apple-reviewed.pdf")
 try require(paper.write(to: reviewedURL), "Apple PDFKit did not save the review")
 let reopened = PDFDocument(url: reviewedURL)?.page(at: 0)?.annotations ?? []
-try require(reopened.contains { $0.contents == highlight.contents } && reopened.contains { $0.contents == extra.contents }, "Apple's saved edits could not be read back")
+try require(reopened.contains { $0.contents == highlight.contents } && reopened.contains { $0.contents == extra.contents } &&
+            reopened.contains { $0.contents == figureNote.contents }, "Apple's saved edits could not be read back")
 print("Apple PDFKit saved and reopened an independently edited copy.")
 
 // Check the drawing as well as the annotation dictionary. The generated fixture
@@ -114,7 +117,7 @@ if CommandLine.arguments.count > 2 {
     guard let later = PDFDocument(url: laterURL), later.pageCount == 8,
           let first = later.page(at: 0) else { fatalError("Missing later-page fixture") }
     try require(first.annotations.isEmpty, "Opening page unexpectedly has notes")
-    for (number, count) in [(5, 3), (8, 1)] {
+    for (number, count) in [(5, 4), (8, 1)] {
         guard let annotated = later.page(at: number - 1) else { fatalError("Missing annotated page") }
         let marks = annotated.annotations.filter { $0.userName == "PairedX" }
         try require(marks.count == count, "Missing notes on page \(number)")
@@ -123,12 +126,13 @@ if CommandLine.arguments.count > 2 {
                         "PDFKit could not draw or read a \(mark.type ?? "mark") on page \(number)")
         }
         if number == 5 {
-            try require(marks.contains { $0.type == "Square" && $0.contents?.contains("Figure reply") == true },
-                        "Missing figure discussion")
+            try require(marks.contains { $0.type == "Square" } &&
+                        marks.contains { $0.type == "Text" && $0.contents?.contains("Figure reply") == true },
+                        "Missing figure outline or sidebar note")
         } else {
             try require(marks[0].quadrilateralPoints?.count == 72 * 4 && marks[0].contents?.contains("Later reply") == true,
                         "Missing multi-line highlight or its reply")
         }
     }
-    print("Apple PDFKit visibly drew all four later-page marks and read both conversations.")
+    print("Apple PDFKit drew three highlights, the figure outline and its sidebar note, and read both conversations.")
 }

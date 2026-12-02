@@ -155,7 +155,10 @@ export async function externalReview(app, page, { fixture, openFile }) {
   const reviewed = path.join(fixture, 'Apple-reviewed.pdf');
   const destination = path.join(fixture, 'Reader-roundtrip.pdf');
   const input = await documents.readDocument(await fs.readFile(reviewed));
-  assert.ok(input.annotations?.some(a => a.source_type === 'screenshot' && a.messages.some(m => m.type === 'generated_visual' && m.image)));
+  const figures = input.annotations?.filter(a => a.source_type === 'screenshot');
+  assert.equal(figures?.length, 1);
+  assert.ok(figures[0].messages.some(m => m.type === 'generated_visual' && m.image));
+  assert.ok(figures[0].messages.some(m => m.actor === 'pdf_reviewer' && m.text === 'Independent reviewer changed the figure discussion.'));
   assert.ok(input.annotations.some(a => a.messages?.some(m => m.actor === 'pdf_reviewer')));
   console.log('Recovered the editable thread and captured and generated images after Apple PDFKit saved the paper.');
   await openFile(app, page, reviewed);
@@ -164,6 +167,8 @@ export async function externalReview(app, page, { fixture, openFile }) {
   const native = output.getPages()[0].node.Annots().asArray().map(ref => output.context.lookup(ref));
   const contents = native.map(a => a.lookup(PDFName.of('Contents'))?.decodeText?.());
   assert.ok(contents.includes('Independent reviewer changed the highlight.'));
+  assert.ok(native.some(a => a.lookup(PDFName.of('Subtype')) === PDFName.of('Text') &&
+    a.lookup(PDFName.of('Contents'))?.decodeText?.() === 'Independent reviewer changed the figure discussion.'));
   assert.ok(contents.includes('New sticky note from an independent reviewer.'));
   assert.ok(!contents.some(text => text?.includes('What does the paper say on page two?')));
   assert.ok(native.some(a => a.lookup(PDFName.of('Subtype')) === PDFName.of('Square')));

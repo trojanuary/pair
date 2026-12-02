@@ -13,6 +13,10 @@ const manifestKey = key('PairedXWorkspace');
 const markKey = key('PairedXDocument');
 const noteIdKey = key('PairedXNoteID');
 const noteDataKey = key('PairedXNoteData');
+const figureCommentKey = key('PairedXFigureNoteID');
+const figurePairKey = key('PairedXFigurePair');
+const primaryPrefix = 'PairedX-';
+const figurePrefix = 'PairedXFigure-';
 const load = bytes => PDFDocument.load(bytes, { updateMetadata: false });
 
 function fileTree(pdf, create) {
@@ -71,7 +75,7 @@ function findWorkspace(pdf) {
 // saving. It retains custom string values on surviving annotations, including their rich note.
 function recoverFromMarks(pdf) {
   let documentId;
-  const annotations = [];
+  const annotations = new Map(), figureNotes = new Set();
   for (const [index, page] of pdf.getPages().entries()) {
     for (const ref of page.node.Annots()?.asArray() || []) {
       const mark = pdf.context.lookupMaybe(ref, PDFDict);
@@ -83,14 +87,17 @@ function recoverFromMarks(pdf) {
       try {
         const bytes = Buffer.from(mark.lookup(noteDataKey).decodeText(), 'base64');
         const note = JSON.parse(inflateSync(bytes, { maxOutputLength: 128 * 1024 * 1024 }).toString('utf8'));
-        if (typeof note.id !== 'string' || note.id !== mark.lookup(noteIdKey)?.decodeText?.()) continue;
+        const figureId = mark.lookup(figureCommentKey)?.decodeText?.();
+        if (typeof note.id !== 'string' || note.id !== (figureId || mark.lookup(noteIdKey)?.decodeText?.())) continue;
         documentId = owner;
         note.page = index + 1;
-        annotations.push(note);
+        if (!figureId || !annotations.has(note.id)) annotations.set(note.id, note);
+        if (figureId || mark.has(figurePairKey)) figureNotes.add(note.id);
       } catch { /* Keep the original native mark if an editor damaged its private data. */ }
     }
   }
-  return documentId ? { data: { format: 'PairedX', version: 1, documentId, annotations } } : null;
+  return documentId ? { data: { format: 'PairedX', version: 1, documentId,
+    annotations: [...annotations.values()], figureNotes: [...figureNotes] } } : null;
 }
 
 function nativeComment(note) {
@@ -116,32 +123,56 @@ async function readDocument(bytes) {
     throw new Error('This PairedX document needs a newer reader or its note data is damaged.');
   }
 
-  const notes = new Map(data.annotations.map(note => ['PairedX-' + note.id, note]));
-  const found = new Set(), removed = new Map();
+  const notes = new Map(data.annotations.map(note => [note.id, note]));
+  const found = new Set(), removed = new Map(), sharedPayloads = new Set(), edits = new Map();
+  const paired = new Set(Array.isArray(data.figureNotes) ? data.figureNotes : []);
   for (const page of pdf.getPages()) {
     const annots = page.node.Annots();
     for (let i = (annots?.size() || 0) - 1; i >= 0; i--) {
       const ref = annots.get(i);
       const mark = pdf.context.lookupMaybe(ref, PDFDict);
-      const stableId = mark?.lookup(noteIdKey)?.decodeText?.();
-      const name = stableId ? 'PairedX-' + stableId : mark?.lookup(key('NM'))?.decodeText?.();
-      const note = notes.get(name);
+      if (!mark) continue;
+      const name = mark.lookup(key('NM'))?.decodeText?.() || '';
+      const figureId = mark.lookup(figureCommentKey)?.decodeText?.();
+      const isComment = !!figureId || name.startsWith(figurePrefix);
+      const prefix = isComment ? figurePrefix : primaryPrefix;
+      const id = figureId || mark.lookup(noteIdKey)?.decodeText?.() || (name.startsWith(prefix) && name.slice(prefix.length));
+      const note = notes.get(id);
       if (!note || (mark.has(markKey) && mark.lookup(markKey)?.decodeText?.() !== data.documentId)) continue;
+      if (isComment || mark.has(figurePairKey)) paired.add(id);
       const contents = mark.lookup(key('Contents'))?.decodeText?.() || '';
       if (contents.replace(/\r\n?/g, '\n') !== nativeComment(note).replace(/\r\n?/g, '\n')) {
-        const edited = new Date().toISOString();
-        (note.messages ||= []).push({ id: 'm_' + randomUUID(), actor: 'pdf_reviewer', type: 'comment', text: contents, created_at: edited });
-        note.updated_at = edited;
+        if (!edits.has(id)) edits.set(id, {});
+        edits.get(id)[isComment ? 'comment' : 'primary'] = contents;
       }
-      found.add(name);
-      delete note.nativeMarkRemoved;
+      const nativeName = prefix + id;
+      found.add(nativeName);
+      const payload = mark.get(noteDataKey);
+      if (payload instanceof PDFRef) sharedPayloads.add(payload);
       annots.remove(i);
-      if (ref instanceof PDFRef) { removed.set(ref, name); pdf.context.delete(ref); }
+      if (ref instanceof PDFRef) { removed.set(ref, nativeName); pdf.context.delete(ref); }
     }
   }
-  // A deleted standard annotation stays deleted. Its rich data (such as a figure capture)
-  // remains available to the reader inside the single PDF.
-  for (const [name, note] of notes) if (!found.has(name)) note.nativeMarkRemoved = true;
+  for (const ref of sharedPayloads) pdf.context.delete(ref);
+  for (const [id, note] of notes) {
+    const primary = found.has(primaryPrefix + id), comment = found.has(figurePrefix + id);
+    if (primary || comment) delete note.nativeMarkRemoved;
+    else note.nativeMarkRemoved = true;
+    if (paired.has(id)) {
+      if (primary && !comment) note.nativeFigurePart = 'outline';
+      else if (!primary && comment) note.nativeFigurePart = 'comment';
+      else delete note.nativeFigurePart;
+    }
+    // Compare both marks against the original thread before applying either edit.
+    // An unchanged outline must not undo a change made in Preview's sidebar.
+    const change = edits.get(id);
+    if (change) for (const content of new Set([change.primary, change.comment])) {
+      if (content === undefined) continue;
+      const edited = new Date().toISOString();
+      (note.messages ||= []).push({ id: 'm_' + randomUUID(), actor: 'pdf_reviewer', type: 'comment', text: content, created_at: edited });
+      note.updated_at = edited;
+    }
+  }
   // Remember which native replies and popups point to a mark that will be regenerated.
   for (const page of pdf.getPages()) for (const ref of page.node.Annots()?.asArray() || []) {
     const mark = pdf.context.lookupMaybe(ref, PDFDict);
@@ -174,7 +205,7 @@ function pointOnPage(page, u, v) {
   }
 }
 
-function addMark(pdf, page, note, documentId) {
+function addMark(pdf, page, note, documentId, parents, paired) {
   const rects = (note.rects || []).filter(r => r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0);
   const kind = note.source_type === 'screenshot' ? 'Square' : note.source_type === 'text' && rects.length ? 'Highlight' : 'Text';
   if (!rects.length) rects.push({ x: 0.035, y: 0.035, w: 0.025, h: 0.025 });
@@ -182,18 +213,30 @@ function addMark(pdf, page, note, documentId) {
     pointOnPage(page, x, y + h), pointOnPage(page, x + w, y + h)]);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [x, y] of points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  const mark = pdf.context.obj({
-    Type: 'Annot', Subtype: kind, P: page.ref, Rect: [x0, y0, x1, y1], F: 4,
-    T: text('PairedX'), NM: text('PairedX-' + note.id), PairedXDocument: text(documentId),
-    PairedXNoteID: text(note.id), PairedXNoteData: PDFString.of(deflateSync(JSON.stringify(note)).toString('base64')),
-    Contents: text(nativeComment(note)),
-    C: kind === 'Square' ? [0.15, 0.47, 0.47] : [1, 0.85, 0.2],
-  });
-  if (kind === 'Highlight') mark.set(key('QuadPoints'), pdf.context.obj(points.flat()));
-  if (kind === 'Square') mark.set(key('BS'), pdf.context.obj({ W: 1.5 }));
-  const ref = pdf.context.register(mark);
-  page.node.addAnnot(ref);
-  return ref;
+  const payload = PDFString.of(deflateSync(JSON.stringify(note)).toString('base64'));
+  const shared = { Type: 'Annot', P: page.ref, F: 4, T: text('PairedX'), PairedXDocument: text(documentId),
+    Contents: text(nativeComment(note)), PairedXNoteData: paired ? pdf.context.register(payload) : payload };
+  // Preview lists text notes in its sidebar. Keep the editable rectangle on the
+  // page, and share one copy of the rich payload between the two standard marks.
+  let sticky;
+  if (paired && note.nativeFigurePart !== 'outline') {
+    sticky = pdf.context.register(pdf.context.obj({ ...shared, Subtype: 'Text', Name: 'Note',
+      NM: text(figurePrefix + note.id), PairedXFigureNoteID: text(note.id), C: [1, 0.85, 0.2],
+      Rect: [x0, Math.max(y0, y1 - 16), Math.min(x1, x0 + 16), y1] }));
+  }
+  if (!paired || note.nativeFigurePart !== 'comment') {
+    const mark = pdf.context.obj({ ...shared, Subtype: kind, Rect: [x0, y0, x1, y1],
+      NM: text(primaryPrefix + note.id), PairedXNoteID: text(note.id),
+      C: kind === 'Square' ? [0.15, 0.47, 0.47] : [1, 0.85, 0.2] });
+    if (kind === 'Highlight') mark.set(key('QuadPoints'), pdf.context.obj(points.flat()));
+    if (kind === 'Square') mark.set(key('BS'), pdf.context.obj({ W: 1.5 }));
+    if (paired) mark.set(figurePairKey, text('1'));
+    if (sticky) { mark.set(key('IRT'), sticky); mark.set(key('RT'), key('Group')); }
+    const ref = pdf.context.register(mark);
+    page.node.addAnnot(ref);
+    parents.set(primaryPrefix + note.id, ref);
+  }
+  if (sticky) { page.node.addAnnot(sticky); parents.set(figurePrefix + note.id, sticky); }
 }
 
 async function writeDocument(bytes, documentId, annotations) {
@@ -205,7 +248,9 @@ async function writeDocument(bytes, documentId, annotations) {
   const names = new Set(pairs.map(([name]) => name.decodeText()));
   let name = 'pairedx.notes.json';
   for (let i = 2; names.has(name); i++) name = 'pairedx-' + i + '.notes.json';
-  const data = Buffer.from(JSON.stringify({ format: 'PairedX', version: 1, documentId, annotations }));
+  const figures = new Set(annotations.filter(note => note.source_type === 'screenshot' && !note.nativeMarkRemoved &&
+    (note.messages?.length || note.caption?.trim() || note.nativeFigurePart)).map(note => note.id));
+  const data = Buffer.from(JSON.stringify({ format: 'PairedX', version: 1, documentId, annotations, figureNotes: [...figures] }));
   const stream = pdf.context.register(pdf.context.flateStream(data, { Type: 'EmbeddedFile', Subtype: 'application/json', Params: { Size: data.length } }));
   const file = pdf.context.register(pdf.context.obj({ Type: 'Filespec', F: PDFString.of(name), UF: text(name), EF: { F: stream } }));
   pdf.catalog.set(manifestKey, file);
@@ -214,7 +259,7 @@ async function writeDocument(bytes, documentId, annotations) {
   const parents = new Map();
   for (const note of annotations) {
     if (!pages[note.page - 1]) throw new Error('A note refers to a missing PDF page.');
-    if (!note.nativeMarkRemoved) parents.set('PairedX-' + note.id, addMark(pdf, pages[note.page - 1], note, documentId));
+    if (!note.nativeMarkRemoved) addMark(pdf, pages[note.page - 1], note, documentId, parents, figures.has(note.id));
   }
   for (const page of pages) for (const ref of page.node.Annots()?.asArray() || []) {
     const mark = pdf.context.lookupMaybe(ref, PDFDict);
