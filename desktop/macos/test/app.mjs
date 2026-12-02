@@ -231,11 +231,13 @@ async function checkPublishedUpdate(app) {
     dialog.showMessageBox = async options => { resolve(options.message); return { response: 1 }; };
     Menu.getApplicationMenu().getMenuItemById('check-updates').click();
   }));
-  assert.match(message, /PairedX is up to date|PairedX build [0-9]+ is available/);
-  console.log('The native update menu reached the public GitHub workflow:', message);
+  // Until the first build from main is released the feed is empty; afterwards a newer build is offered.
+  assert.match(message, /PairedX is up to date|PairedX build [0-9]+ is available|no downloadable build for this Mac yet/);
+  console.log('The native update menu reached the public GitHub releases:', message);
   for (const arch of ['arm64', 'x64']) {
-    const available = await updates.latestBuild(fetch, { number: 1, attempt: 1 }, arch);
-    assert.ok(available.number > 1 && available.url.startsWith('https://github.com/trojanuary/pair/actions/runs/'));
+    const available = await updates.latestBuild(fetch, { number: 0 }, arch);
+    if (!available.number) { console.log('No ' + arch + ' release is published yet.'); continue; }
+    assert.equal(available.url, 'https://github.com/trojanuary/pair/releases/download/mac-build-' + available.number + '/PairedX-mac-' + arch + '.zip');
     console.log('An older ' + arch + ' installation found published build ' + available.number + '.');
   }
 }

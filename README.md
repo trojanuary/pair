@@ -86,9 +86,11 @@ Any one of these exists somewhere — having them **together** is the wedge. (We
 
 ## PairedX for Mac
 
-Sign in to GitHub, open the latest successful **PairedX for Mac** run on the `mac-app` branch, and find **Artifacts** at the bottom. Choose **PairedX-mac-arm64** for an Apple M-series chip or **PairedX-mac-x64** for Intel. **Apple menu → About This Mac** identifies your chip. Unzip the download and its enclosed ZIP, then move **PairedX.app** to **Applications**. [Mac downloads on GitHub Actions](https://github.com/trojanuary/pair/actions/workflows/pairedx-mac.yml?query=branch%3Amac-app)
+Open the [latest Mac release](https://github.com/trojanuary/pair/releases/latest) and download **PairedX-mac-arm64.zip** for an Apple silicon (M-series) Mac or **PairedX-mac-x64.zip** for Intel. **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the ZIP, then move **PairedX** to **Applications**.
 
-Reading, highlighting, screenshots, English OCR and saving work offline. To use AI, enter your own OpenRouter key in **PairedX → Settings… → AI & Tools**. You can also configure a compatible provider. The Mac app sends AI requests directly to the provider you choose. **PairedX → Check for Updates…** checks GitHub on demand.
+**The first time you open it**, macOS blocks it, because the app is not yet signed with an Apple Developer ID. Click **Done**, then open **Apple menu → System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the PairedX message. Enter your Mac password and confirm with **Open Anyway**. You need to do this once for each new download, within about an hour of the first attempt. See [Apple’s guide](https://support.apple.com/102445).
+
+Reading, highlighting, screenshots, English OCR and saving work offline. To use AI, enter your own OpenRouter key in **PairedX → Settings… → AI & Tools**. You can also configure a compatible provider. The Mac app sends AI requests directly to the provider you choose. **PairedX → Check for Updates…** checks the releases on GitHub on demand.
 
 ### Find your notes in Apple Preview
 
@@ -96,7 +98,7 @@ Reading, highlighting, screenshots, English OCR and saving work offline. To use 
 2. Open that saved PDF in Preview and choose **View → Highlights and Notes**. Select an entry in the sidebar to jump to its page. A PDF can open on its title page with thumbnails or the table of contents showing.
 3. For a figure discussion, click the sticky note beside its rectangle. If the PDF was saved by an older Mac build, use **Save As…** in the current app to add the figure sticky to a new copy.
 
-The PDF carries the plain-text comments that other readers can display. Reopen it in PairedX for the captured images and formatted threads. **File → Share as HTML…** creates a read-only browser copy. [Mac guide](https://github.com/trojanuary/pair/blob/mac-app/desktop/macos/README.md) · [Apple’s Preview guide](https://support.apple.com/guide/preview/add-notes-and-speech-bubbles-to-a-pdf-prvw7450efd7/mac)
+The PDF carries the plain-text comments that other readers can display. Reopen it in PairedX for the captured images and formatted threads. **File → Share as HTML…** creates a read-only browser copy. [Mac guide](desktop/macos/README.md) · [Apple’s Preview guide](https://support.apple.com/guide/preview/add-notes-and-speech-bubbles-to-a-pdf-prvw7450efd7/mac)
 
 ## Configure the AI
 
@@ -163,7 +165,7 @@ vendor/
 assets/
   sample-pdf.js       # the bundled sample paper (base64)
   sample-notes.js     # the bundled sample notes
-desktop/macos/        # Electron app, native PDF saving, Mac packaging and tests (mac-app branch)
+desktop/macos/        # Electron app, native PDF saving, Mac packaging and tests
 api/
   ai.js               # serverless proxy: text/vision + one tool-calling agent step
   ai-image.js         # serverless proxy: image generation

@@ -1,37 +1,26 @@
 const repo = 'trojanuary/pair';
-const api = 'https://api.github.com/repos/' + repo + '/actions';
-const positive = value => Number.isSafeInteger(value) && value > 0;
+// The main-branch workflow publishes each tested Mac build as a GitHub release tagged mac-build-<number>.
+const releaseTag = /^mac-build-([1-9][0-9]*)$/;
 
 async function latestBuild(fetch, installed, arch) {
-  async function get(path) {
-    const response = await fetch(api + path, {
-      headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit',
-      redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
-    });
-    if (!response.ok) throw new Error('GitHub returned HTTP ' + response.status + '.');
-    return response.json();
-  }
-  // GitHub's filtered workflow index can lag behind completed builds. Read the current
-  // workflow history and select only successful pushes to this repository's Mac branch.
-  for (let page = 1; ; page++) {
-    const { workflow_runs } = await get('/workflows/pairedx-mac.yml/runs?per_page=100&page=' + page);
-    for (const run of workflow_runs) {
-      if (run.conclusion !== 'success' || run.head_repository?.full_name !== repo || run.head_branch !== 'mac-app' ||
-          run.event !== 'push' || !positive(run.id) || !positive(run.run_number)) continue;
-      if (installed && (run.run_number < installed.number ||
-          (run.run_number === installed.number && run.run_attempt <= installed.attempt))) return { current: true };
-      const { artifacts } = await get('/runs/' + run.id + '/artifacts');
-      const zip = artifacts.find(a => a.name === 'PairedX-mac-' + arch && !a.expired && positive(a.id));
-      if (!zip) continue;
-      if (run.run_number === installed?.number) {
-        // Rerunning just the verification job advances the attempt but keeps the original ZIP.
-        const nextAttempt = await get('/runs/' + run.id + '/attempts/' + (installed.attempt + 1));
-        if (Date.parse(zip.created_at) < Date.parse(nextAttempt.run_started_at)) return { current: true };
-      }
-      return { number: run.run_number, url: 'https://github.com/' + repo + '/actions/runs/' + run.id + '/artifacts/' + zip.id };
+  const response = await fetch('https://api.github.com/repos/' + repo + '/releases?per_page=30', {
+    headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit',
+    redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error('GitHub returned HTTP ' + response.status + '.');
+  const builds = (await response.json())
+    .filter(release => !release.draft && !release.prerelease && releaseTag.test(release.tag_name))
+    .map(release => ({ number: Number(releaseTag.exec(release.tag_name)[1]), release }))
+    .sort((a, b) => b.number - a.number);
+  for (const { number, release } of builds) {
+    if (installed && number <= installed.number) return { current: true };
+    const name = 'PairedX-mac-' + arch + '.zip';
+    // Build the link from the validated tag instead of trusting a URL from the response.
+    if (release.assets?.some(asset => asset.name === name)) {
+      return { number, url: 'https://github.com/' + repo + '/releases/download/' + release.tag_name + '/' + name };
     }
-    if (workflow_runs.length < 100) return {};
   }
+  return {};
 }
 
 async function checkForUpdates(fetch, installed, arch, dialog, shell) {
@@ -40,8 +29,9 @@ async function checkForUpdates(fetch, installed, arch, dialog, shell) {
     const build = await latestBuild(fetch, installed, arch);
     if (build.url) {
       download = build.url;
-      options = { message: 'PairedX build ' + build.number + ' is available.', detail: 'Download the Mac app from GitHub Actions. GitHub requires sign-in to download a test build.',
-        buttons: ['Download from GitHub', 'Later'], cancelId: 1 };
+      options = { message: 'PairedX build ' + build.number + ' is available.',
+        detail: 'Download the ZIP, open it, and move the new PairedX to Applications to replace this one. macOS asks you to confirm the first launch in System Settings → Privacy & Security.',
+        buttons: ['Download', 'Later'], cancelId: 1 };
     } else {
       options = { message: build.current ? 'PairedX is up to date.' : 'There is no downloadable build for this Mac yet.' };
     }

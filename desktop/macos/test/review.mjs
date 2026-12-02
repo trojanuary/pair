@@ -126,15 +126,14 @@ export async function review(app, page, { fixture, original, openFile }) {
   assert.equal((await fs.readFile(html, 'utf8')).includes(sentinel), false);
   assert.equal(await page.evaluate(marker => (localStorage.getItem('srw_state_v1') || '').includes(marker), sentinel), false);
 
-  // Check the native update command with the key still configured. Both GitHub GETs must be anonymous.
+  // Check the native update command with the key still configured. The GitHub request must be anonymous.
   const download = await app.evaluate(async ({ Menu, dialog, session, shell }) => {
     const urls = [];
     session.fromPartition('pairedx-outbound').fetch = async (url, options) => {
       if (options.body || options.headers.Authorization || options.credentials !== 'omit') throw new Error('Private data in update check');
       urls.push(url);
-      if (url.includes('/workflows/')) return Response.json({ workflow_runs: [{ id: 321, run_number: 100000, run_attempt: 1,
-        conclusion: 'success', event: 'push', head_branch: 'mac-app', head_repository: { full_name: 'trojanuary/pair' } }] });
-      return Response.json({ artifacts: [{ name: 'PairedX-mac-' + process.arch, id: 123, expired: false }] });
+      return Response.json([{ tag_name: 'mac-build-100000', draft: false, prerelease: false,
+        assets: [{ name: 'PairedX-mac-arm64.zip' }, { name: 'PairedX-mac-x64.zip' }] }]);
     };
     dialog.showMessageBox = async () => ({ response: 0 });
     let link;
@@ -143,9 +142,8 @@ export async function review(app, page, { fixture, original, openFile }) {
     for (let i = 0; !link && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 10));
     return { link, urls };
   });
-  assert.equal(download.link, 'https://github.com/trojanuary/pair/actions/runs/321/artifacts/123');
-  assert.equal(download.urls.length, 2);
-  assert.ok(download.urls.every(url => url.startsWith('https://api.github.com/repos/trojanuary/pair/actions/')));
+  assert.equal(download.link, 'https://github.com/trojanuary/pair/releases/download/mac-build-100000/PairedX-mac-' + process.arch + '.zip');
+  assert.deepEqual(download.urls, ['https://api.github.com/repos/trojanuary/pair/releases?per_page=30']);
   await setKey(app, page, '');
   await assert.rejects(fs.stat(keyFile), { code: 'ENOENT' });
   console.log('Verified offline notes, key gating and removal, all document tools, vision, web search, diagrams, images, exports and manual updates with a simulated provider.');

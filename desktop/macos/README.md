@@ -1,6 +1,16 @@
 # PairedX for Mac
 
-Sign in to GitHub and open the latest successful Mac build. Under **Artifacts**, download **PairedX-mac-arm64** for an Apple M-series Mac or **PairedX-mac-x64** for an Intel Mac. Unzip both ZIPs and move **PairedX.app** to **Applications**. [Download PairedX for Mac](https://github.com/trojanuary/pair/actions/workflows/pairedx-mac.yml?query=branch%3Amac-app)
+Open the [latest Mac release](https://github.com/trojanuary/pair/releases/latest) and download **PairedX-mac-arm64.zip** for an Apple silicon (M-series) Mac or **PairedX-mac-x64.zip** for an Intel Mac. **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the ZIP and move **PairedX** to **Applications**.
+
+## Open PairedX the first time
+
+PairedX is not yet signed with an Apple Developer ID, so macOS blocks the first launch of a downloaded copy with a message that Apple could not verify it.
+
+1. Double-click **PairedX** in Applications. When macOS says it was not opened, click **Done**.
+2. Open **Apple menu → System Settings → Privacy & Security** and scroll down to **Security**.
+3. Next to the message about PairedX, click **Open Anyway**. Enter your Mac password, then click **Open Anyway** again.
+
+The button appears for about an hour after the blocked attempt. Repeat these steps after you download a new version. Apple explains the check in [Safely open apps on your Mac](https://support.apple.com/102445). Each release links to the GitHub Actions run that built and tested it from this repository.
 
 Open a PDF from Finder, the sidebar, or **File → Open PDF**. Use **⌘S** to save the paper and its notes together. **⇧⌘S** saves a copy. The bundled BERT sample asks for a destination on its first save.
 
@@ -14,7 +24,7 @@ Your Mac sends AI requests directly to OpenRouter using your key. Depending on w
 
 Saved keys are encrypted using the macOS Keychain. Clear a key field and save to remove it. The reader shows a masked placeholder for a stored key.
 
-Choose **PairedX → Check for Updates…** to look up successful builds on GitHub. You can download the matching ZIP and replace the app yourself. Checking is manual. GitHub receives a build-list request without your paper, notes or provider key.
+Choose **PairedX → Check for Updates…** to look up the newest release on GitHub. If one is available, **Download** fetches the ZIP for your Mac. Replace the app in Applications and allow the first launch as described above. Checking is manual. GitHub receives a request for the release list without your paper, notes or provider key.
 
 ## Run locally
 
@@ -63,4 +73,4 @@ node test/app.mjs review
 
 The first command checks PDF structure and on-disk saves. The app test drives Electron with Playwright. It opens the BERT paper, creates a highlight, a conversation with a deterministic AI response, and a figure capture, then saves and opens the PDF under another name with a fresh profile. The test also renders math in the saved answer and runs OCR on a new scanned page with external networking blocked. Set `PAIREDX_EXECUTABLE` to the packaged executable to test a built app.
 
-GitHub Actions builds and signs the Apple silicon app on an Intel Mac and exercises the same reader in a native Intel build. A second Mac runs the downloadable Apple silicon app, reopens the first Mac’s annotated PDF, and tests scrolling and HTML export. The run provides Apple silicon and Intel app ZIPs, annotated PDFs, and screenshots. Both architectures exercise personal-key AI flows with a simulated OpenRouter response, and the Intel runner checks the saved comments in Apple Preview and PDFKit.
+GitHub Actions builds and signs the Apple silicon app on an Intel Mac and exercises the same reader in a native Intel build. A second Mac runs the downloadable Apple silicon app, reopens the first Mac’s annotated PDF, and tests scrolling and HTML export. The run provides Apple silicon and Intel app ZIPs, annotated PDFs, and screenshots. Both architectures exercise personal-key AI flows with a simulated OpenRouter response, and the Intel runner checks the saved comments in Apple Preview and PDFKit. The Apple silicon runner also confirms that Gatekeeper blocks a downloaded copy, as described above. After both Macs pass on `main`, the workflow publishes the two ZIPs as release `mac-build-<run number>`, which **Check for Updates…** reads.

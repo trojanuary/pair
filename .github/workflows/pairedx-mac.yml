@@ -2,7 +2,7 @@ name: PairedX for Mac
 
 on:
   push:
-    branches: [mac-app, main]
+    branches: [main]
     paths: ['desktop/macos/**', '.github/workflows/pairedx-mac.yml', 'src/**', 'app.html', 'assets/**', 'vendor/**']
   pull_request:
     paths: ['desktop/macos/**', '.github/workflows/pairedx-mac.yml', 'src/**', 'app.html', 'assets/**', 'vendor/**']
@@ -108,6 +108,18 @@ jobs:
           name: Annotated-paper
           path: desktop/macos/dist/proof
       - run: ditto -x -k dist/PairedX-mac-arm64.zip dist
+      - name: Check that Gatekeeper blocks a downloaded copy, as the Mac guide says
+        # The app is signed ad hoc, not with an Apple Developer ID, so macOS refuses the first launch
+        # of a downloaded copy until the person allows it in System Settings → Privacy & Security.
+        # spctl gives the verdict macOS applies at that first launch. Once the app is signed with a
+        # Developer ID and notarized, this step fails: remove the Gatekeeper steps from the guides.
+        run: |
+          spctl --status
+          codesign --verify --deep --strict dist/PairedX.app
+          if spctl --assess --type execute --verbose=4 dist/PairedX.app; then
+            echo "::error::Gatekeeper accepted the app. Update the Gatekeeper steps in README.md and desktop/macos/README.md."
+            exit 1
+          fi
       - name: Reopen the transferred paper and verify saving, scrolling, and sharing on Apple silicon
         run: |
           node test/app.mjs read
@@ -121,3 +133,34 @@ jobs:
           name: Reopen-screenshot
           path: desktop/macos/dist/proof/*.png
           if-no-files-found: ignore
+
+  release:
+    # Publish each tested build from main as a GitHub release, so anyone can download it without
+    # signing in. The app's update check (updates.cjs) reads these releases.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, reopen]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: PairedX-mac-*
+          merge-multiple: true
+      - name: Publish release mac-build-${{ github.run_number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: mac-build-${{ github.run_number }}
+        run: |
+          # A rerun of the same workflow run replaces the files of its existing release.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" PairedX-mac-arm64.zip PairedX-mac-x64.zip --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" PairedX-mac-arm64.zip PairedX-mac-x64.zip --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "PairedX for Mac, build ${{ github.run_number }}" \
+              --notes "Download PairedX-mac-arm64.zip for an Apple silicon (M-series) Mac or PairedX-mac-x64.zip for an Intel Mac. Open the ZIP and move PairedX to Applications. The app is not signed with an Apple Developer ID yet, so macOS asks you to allow the first launch: see the Mac guide at https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time. Built and tested by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          fi

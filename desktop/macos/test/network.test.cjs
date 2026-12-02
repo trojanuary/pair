@@ -33,23 +33,23 @@ test('a key is required before networking and a compatible key is bound to its s
   await assert.rejects(requestAI('text', request, keys, noNetwork), /own provider key/);
 });
 
-test('update checks distinguish current builds, reruns, expired artifacts and offline errors', async () => {
-  const installed = { number: 10, attempt: 1 };
-  const run = { id: 42, run_number: 10, run_attempt: 1, head_repository: { full_name: 'trojanuary/pair' }, conclusion: 'success', event: 'push', head_branch: 'mac-app' };
-  const zip = { id: 456, name: 'PairedX-mac-arm64', expired: false, created_at: '2026-12-02T12:05:00Z' };
-  const check = (changes, artifacts) => latestBuild(async url => {
-    if (url.includes('/workflows/')) return Response.json({ workflow_runs: [{ ...run, ...changes }] });
-    if (url.endsWith('/attempts/2')) return Response.json({ run_started_at: '2026-12-02T12:00:00Z' });
-    assert.ok(url.endsWith('/runs/42/artifacts'));
-    return Response.json({ artifacts });
-  }, installed, 'arm64');
-  assert.deepEqual(await check({}, []), { current: true });
-  assert.deepEqual(await check({ run_number: 8 }, [zip]), { current: true });
-  assert.deepEqual(await check({ run_number: 11 }, [{ ...zip, expired: true }]), {});
-  assert.deepEqual(await check({ run_number: 11, head_branch: 'other' }, [zip]), {});
-  assert.deepEqual(await check({ run_number: 11, conclusion: 'failure' }, [zip]), {});
-  assert.equal((await check({ run_attempt: 2 }, [zip])).url, 'https://github.com/trojanuary/pair/actions/runs/42/artifacts/456');
-  assert.deepEqual(await check({ run_attempt: 2 }, [{ ...zip, created_at: '2026-12-02T11:55:00Z' }]), { current: true });
-  assert.equal((await check({ run_attempt: 3 }, [zip])).url, 'https://github.com/trojanuary/pair/actions/runs/42/artifacts/456');
+test('update checks read published releases and ignore drafts, other tags and missing downloads', async () => {
+  const installed = { number: 10 };
+  const release = (number, extra = {}) => ({ tag_name: 'mac-build-' + number, draft: false, prerelease: false,
+    assets: [{ name: 'PairedX-mac-arm64.zip' }, { name: 'PairedX-mac-x64.zip' }], ...extra });
+  const urls = [];
+  const check = (releases, build = installed) => latestBuild(async url => { urls.push(url); return Response.json(releases); }, build, 'arm64');
+  const download = number => 'https://github.com/trojanuary/pair/releases/download/mac-build-' + number + '/PairedX-mac-arm64.zip';
+
+  assert.deepEqual(await check([]), {});
+  assert.deepEqual(await check([release(10)]), { current: true });
+  assert.deepEqual(await check([release(9)]), { current: true });
+  assert.deepEqual(await check([release(11), release(12)]), { number: 12, url: download(12) });
+  assert.deepEqual(await check([release(12, { draft: true }), release(11)]), { number: 11, url: download(11) });
+  assert.deepEqual(await check([release(12, { prerelease: true }), release(10)]), { current: true });
+  assert.deepEqual(await check([{ ...release(12), tag_name: 'v12' }, release(10)]), { current: true });
+  assert.deepEqual(await check([release(12, { assets: [{ name: 'PairedX-mac-x64.zip' }] }), release(11)]), { number: 11, url: download(11) });
+  assert.deepEqual(await check([release(3)], null), { number: 3, url: download(3) });
+  assert.ok(urls.every(url => url === 'https://api.github.com/repos/trojanuary/pair/releases?per_page=30'));
   await assert.rejects(latestBuild(async () => new Response(null, { status: 503 }), installed, 'arm64'), /503/);
 });
