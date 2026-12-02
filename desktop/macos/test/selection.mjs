@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDocument, StandardFonts, degrees } from 'pdf-lib';
 import documents from '../documents.cjs';
 
 async function makePaper(file) {
@@ -18,6 +18,8 @@ async function makePaper(file) {
   line(55, 585, 'Annual meeting,', italic); line(150, 585, 'January 2017.');
   line(40, 555, 'REVIEW', bold);
   line(55, 531, 'Unrelated review text below the publications.');
+  page.drawText('Vertical chart label', { x: 95, y: 310, font: regular, size: 12, rotate: degrees(90) });
+  page.drawText('Diagonal chart label', { x: 270, y: 310, font: regular, size: 12, rotate: degrees(45) });
   await fs.writeFile(file, await pdf.save());
 }
 
@@ -101,5 +103,24 @@ export async function checkTextDragging(app, page, fixture, openFile) {
   assert.equal(await selected(), 'REVIEW');
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+c');
   assert.equal((await app.evaluate(({ clipboard }) => clipboard.readText())).trim(), 'REVIEW');
-  console.log('Real PDF drags, backward popover, saved highlight geometry and native word copy passed.');
+  for (const label of ['Vertical chart label', 'Diagonal chart label']) {
+    const run = layer.getByText(label, { exact: true });
+    await run.scrollIntoViewIfNeeded();
+    const [start, end] = await run.evaluate(el => {
+      const node = el.firstChild, range = document.createRange();
+      return [0, node.length].map(offset => {
+        range.setStart(node, offset); range.collapse(true);
+        const r = range.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2];
+      });
+    });
+    const dx = end[0] - start[0], dy = end[1] - start[1], length = Math.hypot(dx, dy);
+    const ux = dx / length, uy = dy / length;
+    await page.mouse.move(start[0] + ux, start[1] + uy);
+    await page.mouse.down();
+    await move(end[0] + 12 * ux, end[1] + 12 * uy);
+    await page.mouse.up();
+    assert.equal(await selected(), label);
+  }
+  console.log('Real PDF drags, rotated labels, backward popover, saved geometry and native word copy passed.');
 }

@@ -47,7 +47,9 @@ jobs:
         env:
           PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
       - name: Inspect the saved comments in Apple Preview and PDFKit
-        run: swift test/pdfkit.swift "dist/proof/Reader proof.pdf"
+        run: |
+          node test/preview-pages.mjs
+          swift test/pdfkit.swift "dist/proof/Reader proof.pdf" "dist/proof/Later pages.pdf"
       - name: Save the Apple-edited copy again in PairedX
         run: node test/app.mjs external
         env:

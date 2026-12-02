@@ -89,3 +89,46 @@ try require(paper.write(to: reviewedURL), "Apple PDFKit did not save the review"
 let reopened = PDFDocument(url: reviewedURL)?.page(at: 0)?.annotations ?? []
 try require(reopened.contains { $0.contents == highlight.contents } && reopened.contains { $0.contents == extra.contents }, "Apple's saved edits could not be read back")
 print("Apple PDFKit saved and reopened an independently edited copy.")
+
+// Check the drawing as well as the annotation dictionary. The generated fixture
+// has several fragments per line and no marks on the page that opens first.
+func drawsVisiblePixels(_ annotation: PDFAnnotation, on page: PDFPage) -> Bool {
+    let box = page.bounds(for: .cropBox).integral
+    let width = Int(box.width), height = Int(box.height)
+    var pixels = [UInt8](repeating: 255, count: width * height * 4)
+    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+        guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+        context.translateBy(x: -box.minX, y: -box.minY)
+        annotation.draw(with: .cropBox, in: context)
+        context.flush()
+        return true
+    }
+    return drawn && stride(from: 0, to: pixels.count, by: 4).contains { i in
+        pixels[i] < 235 || pixels[i + 1] < 235 || pixels[i + 2] < 235
+    }
+}
+if CommandLine.arguments.count > 2 {
+    let laterURL = URL(fileURLWithPath: CommandLine.arguments[2])
+    guard let later = PDFDocument(url: laterURL), later.pageCount == 8,
+          let first = later.page(at: 0) else { fatalError("Missing later-page fixture") }
+    try require(first.annotations.isEmpty, "Opening page unexpectedly has notes")
+    for (number, count) in [(5, 3), (8, 1)] {
+        guard let annotated = later.page(at: number - 1) else { fatalError("Missing annotated page") }
+        let marks = annotated.annotations.filter { $0.userName == "PairedX" }
+        try require(marks.count == count, "Missing notes on page \(number)")
+        for mark in marks {
+            try require(mark.shouldDisplay && !(mark.contents ?? "").isEmpty && drawsVisiblePixels(mark, on: annotated),
+                        "PDFKit could not draw or read a \(mark.type ?? "mark") on page \(number)")
+        }
+        if number == 5 {
+            try require(marks.contains { $0.type == "Square" && $0.contents?.contains("Figure reply") == true },
+                        "Missing figure discussion")
+        } else {
+            try require(marks[0].quadrilateralPoints?.count == 72 * 4 && marks[0].contents?.contains("Later reply") == true,
+                        "Missing multi-line highlight or its reply")
+        }
+    }
+    print("Apple PDFKit visibly drew all four later-page marks and read both conversations.")
+}

@@ -42,6 +42,8 @@ Each saved PDF carries standard page annotations and a versioned embedded file c
 
 The app keeps a local working copy. Saving writes a temporary sibling file, checks the original for changes, and replaces it atomically. Use **Save As** if the original is read-only or has changed in another app. Open an unlocked copy of an encrypted PDF to edit it.
 
+To find saved comments in Apple Preview, choose **View → Highlights and Notes**, then select a passage in the sidebar. A paper can open on its title page with the table of contents showing. Figure captures appear as rectangles on their original pages. Open the PDF in PairedX to see the captured images and formatted conversations.
+
 ## Test
 
 ```sh
