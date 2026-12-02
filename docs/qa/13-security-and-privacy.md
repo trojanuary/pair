@@ -7,7 +7,7 @@
 | **ID prefix** | SEC |
 | **Scope** | Import sanitisation (`sanitizeImportedNotes` and friends), the `<img src>` allowlist (`safeImgSrc` / `RASTER_DATA`), HTML escaping at every render site, the read-only share bundle, export hygiene (key + analytics), browser-side key handling, the `api/ai.js` + `api/ai-image.js` provider/host allowlist and SSRF guards, and the public privacy copy. |
 | **Primary code** | `src/app.js:14-26`, `src/app.js:1713-2047`, `src/app.js:2271-2331`, `src/app.js:2540-2601`, `src/app.js:3283-3302`, `api/ai.js`, `api/ai-image.js`, `README.md` |
-| **Checks** | 110 |
+| **Checks** | 112 |
 
 ## Contents
 - [1. Fixtures and setup](#1-fixtures-and-setup) - 3 checks
@@ -22,6 +22,7 @@
 - [10. Proxy hardening: /api/ai](#10-proxy-hardening-apiai) - 10 checks
 - [11. Proxy hardening: /api/ai-image](#11-proxy-hardening-apiai-image) - 5 checks
 - [12. Public privacy promises](#12-public-privacy-promises) - 9 checks
+- [13. Untrusted PDFs and the page policy](#13-untrusted-pdfs-and-the-page-policy) - 2 checks
 
 ---
 
@@ -1214,6 +1215,30 @@
 
 ---
 
+## 13. Untrusted PDFs and the page policy
+
+### SEC-111 - The app is served with a CSP that blocks eval
+**P0** * Security * `vercel.json` / `app.html` (inline analytics stub)
+
+- **Pre:** The deployed site, or `vercel dev` (it applies `vercel.json` headers). Plain static servers do not.
+- **Steps:**
+  1. Load `/app` with DevTools open and read the `Content-Security-Policy` response header on the document request. Repeat for `/app.html`.
+  2. In the Console, run `setTimeout("window.evalRan = true")`, then `window.evalRan`. (Code typed into the Console itself is exempt from the CSP, so a string timer is the probe.)
+  3. Open a PDF, ask an `@ai` question whose answer contains LaTeX, and run OCR on a scanned page (see 09 - OCR).
+- **Expect:** Both URLs carry the header, and its `script-src` has no `'unsafe-eval'`. In step 2 `window.evalRan` stays `undefined` and the Console shows "Refused to evaluate a string as JavaScript". Step 3 renders the PDF, the math and the OCR text with **no** "Refused to…" CSP messages in the Console.
+- **Watch:** Editing the inline `window.va=…` script in `app.html` changes its hash, and the CSP then blocks it silently (analytics stops). Recompute the `sha256-…` value in `vercel.json` whenever that line changes. Adding a new CDN means adding its host to `script-src` (and `connect-src` if it fetches).
+
+### SEC-112 - PDF.js never compiles font code with eval
+**P0** * Security * `src/app.js:449 initPdf()`
+
+- **Steps:**
+  1. Read the `pdfjsLib.getDocument(...)` call in `initPdf()`.
+  2. Open a few PDFs with embedded Type1 and TrueType fonts (most LaTeX papers) and compare the rendering with another viewer.
+- **Expect:** The call passes `isEvalSupported: false`. Text renders normally - PDF.js draws glyphs without generated code.
+- **Watch:** This flag is the fix for CVE-2024-4367 in the bundled PDF.js 3.11.174. Removing it, or adding a second `getDocument` call without it, reopens the flaw. Upgrading PDF.js to 4.2.67 or later removes the flaw itself; keep the flag anyway.
+
+---
+
 ## Coverage map
 | Code or element | Checks |
 |---|---|
@@ -1267,6 +1292,8 @@
 | `README.md` Security + Privacy sections (161-176) | SEC-102, SEC-103, SEC-104, SEC-105, SEC-106, SEC-107, SEC-108, SEC-109, SEC-110 |
 | `index.html:277,330,403-404` / `features.html:165,240` | SEC-102, SEC-103, SEC-104, SEC-108, SEC-109 |
 | `app.html:135-136` (analytics tags) | SEC-071, SEC-108 |
+| `vercel.json` CSP header / `app.html` inline analytics hash | SEC-111 |
+| `initPdf()` src/app.js:449 (`isEvalSupported: false`) | SEC-112 |
 
 ## Deliberately not covered here
 - Whether import/export *works* at all — the happy path of picking a file, the toast counts, merge-vs-replace semantics, and folder sync - covered in **10 - Storage and persistence** and **11 - Share and export**.

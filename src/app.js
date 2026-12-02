@@ -444,7 +444,9 @@ async function fitZoomToWidth() {
 }
 async function initPdf(bytes) {
   setupWorker();
-  pdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
+  // With eval allowed, a crafted font in PDF.js 3.x can run code in this page (CVE-2024-4367).
+  // The CSP in vercel.json blocks eval as well.
+  pdfDoc = await pdfjsLib.getDocument({ data: bytes, isEvalSupported: false }).promise;
   numPages = pdfDoc.numPages;
   $('#pageTotal').textContent = '/ ' + numPages;
   if (pendingMobileFit) { pendingMobileFit = false; await fitZoomToWidth(); }   // before the first render

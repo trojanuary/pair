@@ -6,7 +6,7 @@ Run this whenever the UI is reworked or a feature is added, to prove nothing reg
 
 | | |
 |---|---|
-| **Checks** | 2,132 — 713 P0 · 1,078 P1 · 341 P2 |
+| **Checks** | 2,134 — 715 P0 · 1,078 P1 · 341 P2 |
 | **Authored against** | `main` @ `25be159` |
 | **Scope** | `index.html`, `features.html`, `app.html`, `src/app.js` (234 functions), `src/styles.css`, `api/ai.js`, `api/ai-image.js` |
 | **Type** | Manual QA. There is **no automated test suite** in this repo — this is the regression net. |
@@ -35,7 +35,7 @@ Run this whenever the UI is reworked or a feature is added, to prove nothing reg
 | 10 | [Storage & persistence](10-storage-and-persistence.md) | `STOR` | 130 |
 | 11 | [Share & export](11-share-and-export.md) | `SHARE` | 130 |
 | 12 | [Settings & templates](12-settings-and-templates.md) | `SET` | 105 |
-| 13 | [Security & privacy](13-security-and-privacy.md) | `SEC` | 110 |
+| 13 | [Security & privacy](13-security-and-privacy.md) | `SEC` | 112 |
 | 14 | [Responsive, mobile & touch](14-responsive-mobile-touch.md) | `RESP` | 105 |
 | 15 | [Accessibility](15-accessibility.md) | `A11Y` | 107 |
 | 16 | [Cross-browser & platform](16-cross-browser-and-platform.md) | `XB` | 104 |

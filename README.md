@@ -167,10 +167,11 @@ make_sample_pdf.py    # generates the sample paper
 
 ## Security
 
-PairedX is local-first and single-user — there's no account system, no server-side database, and no user data sitting on a server to breach. The two places that handle untrusted input are hardened:
+PairedX is local-first and single-user — there's no account system, no server-side database, and no user data sitting on a server to breach. The three places that handle untrusted input are hardened:
 
 - **The AI proxy can't be turned into an SSRF vector or leak the server key.** The serverless functions in `api/` only call **OpenRouter** or an **allowlist of known OpenAI-compatible providers** (OpenAI, Groq, Together, Mistral, DeepInfra, Fireworks, Perplexity, xAI, DeepSeek, Google Gemini). Unknown providers are rejected, and the "OpenAI-compatible" option is bring-your-own-key — the shared demo key is never paired with a caller-supplied URL — so the proxy can't be pointed at an internal/private host or made to forward the server's key. Outbound calls are HTTPS-only, don't follow redirects, and time out. Self-hosters can allow any endpoint — including a local model — with `ALLOW_PRIVATE_ENDPOINTS=1`.
 - **Shared files are sanitized on import.** A `.notes.json` or a shared `.annotated.html` can come from anyone, so every imported note is validated before it renders: ids are constrained to a safe character set (they end up in HTML attributes and CSS selectors), and images may only be `data:` rasters (PNG/JPEG/WebP/GIF — never SVG) or `https:` URLs — nothing else reaches an `<img src>`. All note text is HTML-escaped at render. Together this stops a malicious shared file from executing script in your browser or reading your saved key.
+- **A PDF can't run code in the page.** PDF.js renders with `isEvalSupported: false`, which closes the font flaw in PDF.js 3.x ([CVE-2024-4367](https://nvd.nist.gov/vuln/detail/CVE-2024-4367)). As a second layer, `vercel.json` serves the app with a Content-Security-Policy that blocks `eval` and only loads scripts from the site itself plus the MathJax and OCR CDNs. If you host the static files elsewhere, copy that header to your server.
 - **Your API key never leaves your browser at rest.** It lives in `localStorage`, is sent per request as an override, and is **never** stored on the server or written into exported/shared files.
 
 **Reporting a vulnerability.** Please report suspected security issues privately — use **Report a vulnerability** under the repository's *Security* tab — rather than opening a public issue.
