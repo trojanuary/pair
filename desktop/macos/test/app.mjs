@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { _electron as electron } from 'playwright-core';
 import documents from '../documents.cjs';
+import { review, setKey, externalReview } from './review.mjs';
 import { PDFDocument } from 'pdf-lib';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
@@ -24,11 +25,13 @@ await fs.mkdir(fixture, { recursive: true });
 
 async function launch(test) {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'pairedx-app-'));
-  const args = ['--user-data-dir=' + profile, '--host-resolver-rules=MAP * ~NOTFOUND'];
+  const log = path.join(profile, 'network-trace.json');
+  const args = ['--user-data-dir=' + profile, '--log-net-log=' + log, '--host-resolver-rules=MAP * ~NOTFOUND'];
   if (process.platform === 'linux') args.push('--no-sandbox', '--disable-gpu');
   if (!packed) args.unshift(path.join(desktop, 'dist/app'));
   const app = await electron.launch({ executablePath: packed || require('electron'), args, timeout: 45000 });
   try {
+    if (process.platform === 'linux') await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
     const page = await app.firstWindow();
     page.setDefaultTimeout(20000);
     page.on('pageerror', err => console.error('Reader error:', err.message));
@@ -38,7 +41,11 @@ async function launch(test) {
     catch (error) { await page.screenshot({ path: path.join(fixture, 'failure.png') }).catch(() => {}); throw error; }
   } finally {
     await app.close();
-    await fs.rm(profile, { recursive: true, force: true });
+    try {
+      const trace = JSON.parse(await fs.readFile(log, 'utf8'));
+      const outbound = trace.events.filter(e => /^https?:/i.test(e.params?.url || ''));
+      assert.deepEqual([...new Set(outbound.map(e => new URL(e.params.url).origin + new URL(e.params.url).pathname))], [], 'Unexpected external request in Chromium network trace');
+    } finally { await fs.rm(profile, { recursive: true, force: true }); }
   }
 }
 
@@ -67,12 +74,12 @@ async function write(app, page) {
   await fs.writeFile(original, Buffer.from(encoded[1], 'base64'));
   await openFile(app, page, original);
   // Replace only the upstream network response. The app still uses its own AI request path.
-  await app.evaluate(({ net }, reply) => {
-    net.fetch = async (url, options) => {
-      if (url !== 'https://pairedx.com/api/ai') throw new Error('Unexpected network request');
+  await setKey(page, 'write-test-key');
+  await app.evaluate(({ session }, reply) => {
+    session.fromPartition('pairedx-outbound').fetch = async (url, options) => {
+      if (url !== 'https://openrouter.ai/api/v1/chat/completions' || options.headers.Authorization !== 'Bearer write-test-key') throw new Error('Unexpected provider request');
       const body = JSON.parse(options.body);
-      return Response.json(body.mode === 'agent' ? { content: reply, tool_calls: null } :
-        { text: body.maxTokens === 220 ? '{"intent":"answer","tags":["evidence"]}' : reply });
+      return Response.json({ choices: [{ message: { content: body.max_completion_tokens === 4220 ? '{"intent":"answer","tags":["evidence"]}' : reply } }] });
     };
   }, richAnswer);
   await page.evaluate(() => {
@@ -82,7 +89,7 @@ async function write(app, page) {
     getSelection().removeAllRanges(); getSelection().addRange(range);
     span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await page.locator('#spNote').click();
+  await page.locator('#spAsk').click();
   await page.locator('.card.sel .tc-input').fill(question);
   await page.locator('.card.sel .tc-send').click();
   await page.getByText(answer, { exact: false }).first().waitFor();
@@ -155,7 +162,7 @@ async function checkHTMLShare(app, page) {
   const [shared] = await Promise.all([
     app.waitForEvent('window'),
     app.evaluate(({ BrowserWindow }, filename) => {
-      const viewer = new BrowserWindow({ width: 1420, height: 920 });
+      const viewer = new BrowserWindow({ width: 1420, height: 920, webPreferences: { spellcheck: false } });
       return viewer.loadFile(filename);
     }, file),
   ]);
@@ -168,6 +175,7 @@ async function checkHTMLShare(app, page) {
   await shared.locator('.card.k-ai').click();
   await shared.getByText(question, { exact: false }).first().waitFor();
   await shared.getByText(answer, { exact: false }).first().waitFor();
+  await shared.locator('.card.sel mjx-container svg').first().waitFor();
   await shared.locator('.card.k-shot').click();
   await shared.locator('.card.sel img[src^="data:image/"]').first().waitFor();
 }
@@ -213,7 +221,9 @@ async function checkOfflineOCR(app, page) {
   await page.waitForFunction(() => /OFFLINE\s*READER/i.test(document.querySelector('#contPages .textLayer')?.textContent), null, { timeout: 45000 });
 }
 
-if (!['write', 'read', 'both'].includes(phase)) throw new Error('Expected write, read, or both');
-if (phase !== 'read') await launch(write);
-if (phase !== 'write') await launch(read);
+if (!['write', 'read', 'both', 'review', 'external'].includes(phase)) throw new Error('Expected write, read, both, review, or external');
+if (phase === 'write' || phase === 'both') await launch(write);
+if (phase === 'read' || phase === 'both') await launch(read);
+if (phase === 'review') await launch((app, page) => review(app, page, { fixture, original, openFile }));
+if (phase === 'external') await launch((app, page) => externalReview(app, page, { fixture, openFile }));
 console.log('Electron reader check passed (' + phase + ').');

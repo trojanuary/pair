@@ -1,7 +1,7 @@
 {
   "name": "pairedx-mac",
   "productName": "PairedX",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "PairedX desktop PDF reader",
   "license": "AGPL-3.0-only",
@@ -11,7 +11,7 @@
     "stage": "node scripts/stage.mjs",
     "start": "npm run stage && electron dist/app",
     "package": "npm run stage && node scripts/package.mjs",
-    "test": "node --test test/documents.test.cjs",
+    "test": "node --test test/*.test.cjs",
     "test:app": "node test/app.mjs"
   },
   "dependencies": {

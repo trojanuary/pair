@@ -1,8 +1,20 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, safeStorage, session, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const { documentFiles, readOptional, replaceFile } = require('./files.cjs');
+const { documentFiles, replaceFile } = require('./files.cjs');
 
+const { providerKeys, requestAI } = require('./providers.cjs');
+const { checkForUpdates } = require('./updates.cjs');
+
+app.commandLine.appendSwitch('disable-background-networking');
+app.commandLine.appendSwitch('disable-component-update');
+app.on('session-created', created => {
+  if (process.platform !== 'darwin') {
+    created.setSpellCheckerDictionaryDownloadURL('pairedx://reader/dictionaries/');
+    created.setSpellCheckerLanguages([]);
+    created.setSpellCheckerEnabled(false);
+  }
+});
 const url = 'pairedx://reader/index.html';
 const pdfFilter = [{ name: 'PDF document', extensions: ['pdf'] }];
 const webRoot = path.join(__dirname, 'web');
@@ -15,23 +27,13 @@ const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript
 async function serve(request) {
   const target = new URL(request.url);
   if (target.host !== 'reader') return new Response(null, { status: 404 });
-  if (['/api/ai', '/api/ai-image'].includes(target.pathname)) {
-    if (request.method !== 'POST') return new Response(null, { status: 405 });
-    try {
-      const result = await net.fetch('https://pairedx.com' + target.pathname, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: await request.text(),
-        credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(120000),
-      });
-      return new Response(result.body, { status: result.status, headers: { 'Content-Type': 'application/json' } });
-    } catch { return Response.json({ error: 'The PairedX AI service is unreachable. Your paper is available offline.' }, { status: 503 }); }
-  }
   if (request.method !== 'GET') return new Response(null, { status: 405 });
   const filename = path.resolve(webRoot, '.' + decodeURIComponent(target.pathname));
   if (!filename.startsWith(webRoot + path.sep)) return new Response(null, { status: 404 });
   try {
     const headers = { 'Content-Type': mime[path.extname(filename)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' };
     if (filename.endsWith('.html')) headers['Content-Security-Policy'] =
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; frame-src 'none'; base-uri 'none'";
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; frame-src 'none'; base-uri 'none'";
     return new Response(await fs.readFile(filename), { headers });
   } catch { return new Response(null, { status: 404 }); }
 }
@@ -76,7 +78,7 @@ async function showWindow() {
   ready = false;
   window = new BrowserWindow({
     width: 1420, height: 920, minWidth: 760, minHeight: 520, title: 'PairedX',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, spellcheck: process.platform === 'darwin', contextIsolation: true, nodeIntegration: false },
   });
   window.webContents.on('will-navigate', (event, destination) => { if (destination !== url) event.preventDefault(); });
   window.webContents.setWindowOpenHandler(({ url: destination }) => {
@@ -101,7 +103,15 @@ else {
     const userData = app.getPath('userData');
     await fs.mkdir(userData, { recursive: true });
     files = await documentFiles(userData);
-    const keyFile = path.join(userData, 'provider-keys.bin');
+    const keys = providerKeys(path.join(userData, 'provider-keys.bin'), safeStorage);
+    const network = session.fromPartition('pairedx-outbound');
+    const fetch = (url, options) => network.fetch(url, options);
+    // The reader, its workers and local PDF content have no internet access.
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] },
+      (_request, respond) => respond({ cancel: true }));
+    const { build } = JSON.parse(await fs.readFile(path.join(app.getAppPath(), 'package.json'), 'utf8'));
+    const updateItem = { id: 'check-updates', label: 'Check for Updates…',
+      click: () => checkForUpdates(fetch, build, process.arch, dialog, shell).catch(error => send('error', error.message)) };
     protocol.handle('pairedx', serve);
     session.defaultSession.setPermissionRequestHandler((contents, perm, callback) =>
       callback(contents === window?.webContents && perm === 'clipboard-sanitized-write'));
@@ -123,18 +133,14 @@ else {
       await replaceFile(filePath, html);
       return { status: 'saved', name: path.basename(filePath) };
     }));
-    handle('read-keys', async () => {
-      const saved = await readOptional(keyFile);
-      return saved ? JSON.parse(safeStorage.decryptString(saved)) : { openrouter: '', compat: '' };
-    });
-    handle('store-keys', keys => serialize(async () => {
-      const clean = { openrouter: String(keys.openrouter || ''), compat: String(keys.compat || '') };
-      if (!clean.openrouter && !clean.compat) { await fs.rm(keyFile, { force: true }); return; }
-      if (!safeStorage.isEncryptionAvailable()) throw new Error('Key storage is locked. Unlock your keychain and try again.');
-      await replaceFile(keyFile, safeStorage.encryptString(JSON.stringify(clean)));
-    }));
+    handle('provider-status', () => keys.status());
+    handle('set-provider-keys', changes => serialize(() => keys.update(changes)));
+    handle('ask-provider', (kind, request) => requestAI(kind, request, keys, fetch));
     const template = [
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu', submenu: [
+        { role: 'about' }, updateItem, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
+      ] }] : [{ label: 'Help', submenu: [updateItem] }]),
       { label: 'File', submenu: [
         { label: 'Open PDF…', accelerator: 'CmdOrCtrl+O', click: pickPDF },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },

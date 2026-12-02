@@ -75,3 +75,32 @@ test('file grants, Save As, cancellation and failed writes preserve the on-disk 
   await assert.rejects(files.save(payload, skipDialog), /changed on disk/);
   assert.deepEqual(await fs.readFile(original), Buffer.from(bytes));
 });
+
+test('retains external comment edits, deletions and reply links across repeated PairedX saves', async () => {
+  const input = await sample(), id = digest(input);
+  const saved = await writeDocument(input, id, [note, { ...note, id: 'ann_figure', source_type: 'screenshot' }]);
+  const pdf = await PDFDocument.load(saved);
+  const page = pdf.getPages()[0], annots = page.node.Annots();
+  const name = PDFName.of;
+  const parent = annots.get(1);
+  // Emulate an editor that rewrites standard annotations and strips private metadata.
+  const mark = annots.lookup(1);
+  mark.set(name('Contents'), require('pdf-lib').PDFHexString.fromText('Edited by another reader.'));
+  mark.delete(name('PairedXDocument'));
+  annots.remove(2);
+  page.node.addAnnot(pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: 'Text', Rect: [5, 5, 15, 15], IRT: parent })));
+  pdf.catalog.delete(name('PairedXWorkspace'));
+  let bytes = await pdf.save();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const opened = await readDocument(bytes);
+    assert.equal(opened.documentId, id);
+    assert.equal(opened.annotations[0].messages.filter(m => m.actor === 'pdf_reviewer').length, 1);
+    assert.equal(opened.annotations[1].nativeMarkRemoved, true);
+    bytes = await writeDocument(opened.bytes, id, opened.annotations);
+    const output = await PDFDocument.load(bytes);
+    const marks = output.getPages()[0].node.Annots().asArray().map(ref => output.context.lookup(ref));
+    assert.equal(marks.some(a => a.get(name('Subtype')) === name('Square')), false);
+    const reply = marks.find(a => a.has(name('IRT')));
+    assert.equal(reply.lookup(name('IRT')).lookup(name('Contents')).decodeText(), 'Edited by another reader.');
+  }
+});

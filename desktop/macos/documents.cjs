@@ -1,4 +1,4 @@
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const {
   PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFHexString, PDFString,
   decodePDFRawStream,
@@ -41,30 +41,83 @@ function setPairs(pdf, tree, pairs) {
   tree.set(key('Names'), pdf.context.obj(pairs.flat()));
 }
 
-async function readDocument(bytes) {
-  const pdf = await load(bytes);
-  const revision = digest(bytes);
-  const fileRef = pdf.catalog.get(manifestKey);
-  if (!fileRef) return { bytes, documentId: revision, revision, annotations: null };
-  const file = pdf.context.lookup(fileRef, PDFDict);
+function readWorkspace(pdf, ref) {
+  const file = pdf.context.lookup(ref, PDFDict);
   const streamRef = file.lookup(key('EF'), PDFDict).get(key('F'));
   const stream = pdf.context.lookup(streamRef, PDFRawStream);
   const data = JSON.parse(Buffer.from(decodePDFRawStream(stream).decode()).toString('utf8'));
+  return { fileRef: ref, streamRef, data };
+}
+
+function findWorkspace(pdf) {
+  const ref = pdf.catalog.get(manifestKey);
+  if (ref) return readWorkspace(pdf, ref);
+  // Some PDF editors preserve the standard attachment but drop the private catalog pointer.
+  const tree = fileTree(pdf, false);
+  if (tree) for (const [name, ref] of attachmentPairs(tree)) {
+    if (!/^pairedx(?:-[0-9]+)?\.notes\.json$/.test(name.decodeText())) continue;
+    try {
+      const workspace = readWorkspace(pdf, ref);
+      if (workspace.data?.format === 'PairedX') return workspace;
+    } catch { /* A different attachment can have the same filename. */ }
+  }
+  return null;
+}
+
+function nativeComment(note) {
+  let content = null;
+  for (const message of note.messages || []) {
+    // Other PDF readers edit the entire plain-text comment. Keep its exact replacement and
+    // retain the original structured conversation in the workspace.
+    if (message.actor === 'pdf_reviewer') { content = message.text || ''; continue; }
+    const speaker = message.actor === 'ai' ? 'PairedX AI' : 'Reader';
+    const line = speaker + ': ' + (message.text || message.title || message.ascii || 'Generated visual');
+    content = content ? content + '\n\n' + line : line;
+  }
+  return content ?? (note.caption || note.selected_text || 'PairedX note');
+}
+
+async function readDocument(bytes) {
+  const pdf = await load(bytes);
+  const revision = digest(bytes);
+  const workspace = findWorkspace(pdf);
+  if (!workspace) return { bytes, documentId: revision, revision, annotations: null };
+  const { fileRef, streamRef, data } = workspace;
   if (data.format !== 'PairedX' || data.version !== 1 || !identity.test(data.documentId) || !Array.isArray(data.annotations)) {
     throw new Error('This PairedX document needs a newer reader or its note data is damaged.');
   }
 
-  // The shared reader draws editable overlays. Keep its working PDF free of our baked-in marks.
-  // Drop only objects this writer owns, so subsequent saves also reflect edits and deletions.
+  const notes = new Map(data.annotations.map(note => ['PairedX-' + note.id, note]));
+  const found = new Set(), removed = new Map();
   for (const page of pdf.getPages()) {
     const annots = page.node.Annots();
     for (let i = (annots?.size() || 0) - 1; i >= 0; i--) {
       const ref = annots.get(i);
-      const owner = pdf.context.lookupMaybe(ref, PDFDict)?.get(markKey);
-      if (owner?.decodeText?.() === data.documentId) {
-        annots.remove(i);
-        if (ref instanceof PDFRef) pdf.context.delete(ref);
+      const mark = pdf.context.lookupMaybe(ref, PDFDict);
+      const name = mark?.lookup(key('NM'))?.decodeText?.();
+      const note = notes.get(name);
+      if (!note || (mark.has(markKey) && mark.lookup(markKey)?.decodeText?.() !== data.documentId)) continue;
+      const contents = mark.lookup(key('Contents'))?.decodeText?.() || '';
+      if (contents.replace(/\r\n?/g, '\n') !== nativeComment(note).replace(/\r\n?/g, '\n')) {
+        const edited = new Date().toISOString();
+        (note.messages ||= []).push({ id: 'm_' + randomUUID(), actor: 'pdf_reviewer', type: 'comment', text: contents, created_at: edited });
+        note.updated_at = edited;
       }
+      found.add(name);
+      delete note.nativeMarkRemoved;
+      annots.remove(i);
+      if (ref instanceof PDFRef) { removed.set(ref, name); pdf.context.delete(ref); }
+    }
+  }
+  // A deleted standard annotation stays deleted. Its rich data (such as a figure capture)
+  // remains available to the reader inside the single PDF.
+  for (const [name, note] of notes) if (!found.has(name)) note.nativeMarkRemoved = true;
+  // Remember which native replies and popups point to a mark that will be regenerated.
+  for (const page of pdf.getPages()) for (const ref of page.node.Annots()?.asArray() || []) {
+    const mark = pdf.context.lookupMaybe(ref, PDFDict);
+    for (const link of ['IRT', 'Parent']) {
+      const parent = removed.get(mark?.get(key(link)));
+      if (parent) { mark.set(key('PairedXLink' + link), text(parent)); mark.delete(key(link)); }
     }
   }
   const tree = fileTree(pdf, false);
@@ -97,17 +150,17 @@ function addMark(pdf, page, note, documentId) {
     pointOnPage(page, x, y + h), pointOnPage(page, x + w, y + h)]);
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [x, y] of points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  const transcript = (note.messages || []).map(m => (m.actor === 'ai' ? 'PairedX AI' : 'Reader') + ': ' +
-    (m.text || m.title || m.ascii || 'Generated visual')).join('\n\n');
   const mark = pdf.context.obj({
     Type: 'Annot', Subtype: kind, P: page.ref, Rect: [x0, y0, x1, y1], F: 4,
     T: text('PairedX'), NM: text('PairedX-' + note.id), PairedXDocument: text(documentId),
-    Contents: text(transcript || note.caption || note.selected_text || 'PairedX note'),
+    Contents: text(nativeComment(note)),
     C: kind === 'Square' ? [0.15, 0.47, 0.47] : [1, 0.85, 0.2],
   });
   if (kind === 'Highlight') mark.set(key('QuadPoints'), pdf.context.obj(points.flat()));
   if (kind === 'Square') mark.set(key('BS'), pdf.context.obj({ W: 1.5 }));
-  page.node.addAnnot(pdf.context.register(mark));
+  const ref = pdf.context.register(mark);
+  page.node.addAnnot(ref);
+  return ref;
 }
 
 async function writeDocument(bytes, documentId, annotations) {
@@ -125,9 +178,23 @@ async function writeDocument(bytes, documentId, annotations) {
   pdf.catalog.set(manifestKey, file);
   setPairs(pdf, tree, [...pairs, [PDFString.of(name), file]]);
   const pages = pdf.getPages();
+  const parents = new Map();
   for (const note of annotations) {
     if (!pages[note.page - 1]) throw new Error('A note refers to a missing PDF page.');
-    addMark(pdf, pages[note.page - 1], note, documentId);
+    if (!note.nativeMarkRemoved) parents.set('PairedX-' + note.id, addMark(pdf, pages[note.page - 1], note, documentId));
+  }
+  for (const page of pages) for (const ref of page.node.Annots()?.asArray() || []) {
+    const mark = pdf.context.lookupMaybe(ref, PDFDict);
+    for (const link of ['IRT', 'Parent']) {
+      const savedLink = key('PairedXLink' + link);
+      if (!mark?.has(savedLink)) continue;
+      const parent = parents.get(mark.lookup(savedLink)?.decodeText?.());
+      mark.delete(savedLink);
+      if (parent) {
+        mark.set(key(link), parent);
+        if (link === 'Parent' && mark.get(key('Subtype')) === key('Popup')) pdf.context.lookup(parent).set(key('Popup'), ref);
+      }
+    }
   }
   return pdf.save({ updateFieldAppearances: false });
 }

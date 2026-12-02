@@ -44,6 +44,7 @@ const PAIR_BUNDLE = (typeof window !== 'undefined' && window.__PAIR_BUNDLE__) ||
 const READONLY = !!(PAIR_BUNDLE && PAIR_BUNDLE.readOnly);
 const ACTORS = {
   you:   { name: 'You',            initials: 'YO', color: '#547089', type: 'human' },
+  pdf_reviewer: { name: 'PDF reviewer', initials: 'PR', color: '#547089', type: 'human' },
   sara:  { name: 'Sara Davis',     initials: 'SD', color: '#488048', type: 'human' },
   bonnie:{ name: 'Bonnie Kearney', initials: 'BK', color: '#7B6A8D', type: 'human' },
 };
@@ -59,7 +60,7 @@ function defaultState() {
       models: { ...DEFAULT_MODELS },
       keys: { openrouter: '', compat: '' },
       compatBaseUrl: 'https://api.openai.com/v1',
-      enableVisuals: true, enableWeb: true,
+      enableVisuals: true, enableWeb: !desktop, _toolsDefaulted: true, _orDefaulted: true,
       actorName: 'You', actorInitials: 'YO',
       storage: { mode: 'browser', folderName: '' },
       prompts: {},
@@ -86,7 +87,7 @@ function migrateState(s) {
   if (s.ui.tool === 'text') s.ui.tool = 'cursor';
   if (!s.ui._contDefaulted) { s.ui.continuous = true; s.ui._contDefaulted = true; }
   // one-time: turn all tools on by default (respects later manual changes via the flag)
-  if (s.settings && !s.settings._toolsDefaulted) { s.settings.enableVisuals = true; s.settings.enableWeb = true; s.settings._toolsDefaulted = true; }
+  if (s.settings && !s.settings._toolsDefaulted) { s.settings.enableVisuals = true; s.settings.enableWeb = !desktop; s.settings._toolsDefaulted = true; }
   // (per-provider model upgrade removed — providers are now openrouter + compat)
   // Legacy notes carried the file name as their doc label — map them onto the sample doc id.
   if (s.settings && !s.settings.storage) s.settings.storage = { mode: 'browser', folderName: '' };
@@ -1431,36 +1432,32 @@ function pickImageProvider() {
   const a = activeProvider(); if (canImage(a)) return a;   // server may hold the key
   return 'openrouter';   // fallback image-capable provider (server key or BYO)
 }
-// AI calls go through the server-side proxy (/api/*): uses the site's env key by default,
-// or the user's BYO key (from Settings) passed through as `userKey`.
-async function aiText(provider, { system, user, image, maxTokens }) {
-  const r = await fetch('/api/ai', {
+// The browser uses its hosted endpoint. The Mac app passes the same feature inputs to its native provider client.
+async function providerRequest(kind, request) {
+  if (desktop) return desktop.requestAI(kind, request);
+  const response = await fetch(kind === 'image' ? '/api/ai-image' : '/api/ai', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, system, user, image, web: !!state.settings.enableWeb, model: state.settings.models[provider], maxTokens, userKey: keyFor(provider) || undefined, baseUrl: state.settings.compatBaseUrl }),
+    body: JSON.stringify({ ...request, userKey: keyFor(request.provider) || undefined, baseUrl: state.settings.compatBaseUrl }),
   });
-  let j = {}; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(j.error || `AI request failed (${r.status})`);
-  return j.text || '';
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'AI request failed (' + response.status + ')');
+  return result;
+}
+async function aiText(provider, { system, user, image, maxTokens }) {
+  const result = await providerRequest('text', { provider, system, user, image, web: !!state.settings.enableWeb, model: state.settings.models[provider], maxTokens });
+  return result.text || '';
 }
 async function aiImage(provider, prompt) {
   const model = provider === 'openrouter' ? state.settings.models.openrouterImage : state.settings.models.compatImage;
-  const r = await fetch('/api/ai-image', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, prompt, model, userKey: keyFor(provider) || undefined, baseUrl: state.settings.compatBaseUrl }),
-  });
-  let j = {}; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(j.error || `Image request failed (${r.status})`);
-  return j.image;
+  return (await providerRequest('image', { provider, prompt, model })).image;
 }
-// ---- Intent router: a fast/cheap model classifies a note message → answer | visual | note ----
 async function aiClassify(provider, model, system, user) {
-  const r = await fetch('/api/ai', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, mode: 'text', system, user, model, maxTokens: 220, userKey: keyFor(provider) || undefined, baseUrl: state.settings.compatBaseUrl }),
-  });
-  let j = {}; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(j.error || `Router failed (${r.status})`);
-  return j.text || '';
+  return (await providerRequest('text', { provider, mode: 'text', system, user, model, maxTokens: 220 })).text || '';
+}
+function readyForAI(provider) {
+  if (!desktop || desktop.hasKey(provider)) return true;
+  openSettings('Add your own ' + PROVIDER_LABEL[provider] + ' key to use AI. Your note is saved on this Mac.');
+  return false;
 }
 function parseRoute(raw) {
   let o = {};
@@ -1543,6 +1540,7 @@ function chipsFor(a, opts) {
 async function askAI(annId, question, providerOverride) {
   const a = state.annotations.find(x => x.id === annId); if (!a) return;
   const provider = providerOverride || activeProvider();
+  if (!readyForAI(provider)) return;
   const msg = { id: uid('m'), actor: 'ai', provider, model: state.settings.models[provider],
     type: 'ai_answer', text: '', created_at: nowISO(), pending: true,
     chips: chipsFor(a), external: state.settings.enableWeb, tools: [] };
@@ -1598,9 +1596,9 @@ async function agentOutline() {
 }
 async function agentWeb(query) {
   try {
-    const r = await fetch('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: activeProvider(), web: true, system: promptFor('web'), user: String(query), userKey: keyFor(activeProvider()) || undefined, baseUrl: state.settings.compatBaseUrl }) });
-    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'web search failed');
+    const provider = activeProvider();
+    const j = await providerRequest('text', { provider, web: true, system: promptFor('web'), user: String(query),
+      ...(desktop ? { model: state.settings.models[provider] } : {}) });
     return j.text || '(no web results)';
   } catch (e) { return 'Web search error: ' + (e.message || e); }
 }
@@ -1625,16 +1623,12 @@ async function runAgentTool(a, name, args) {
     if (name === 'document_outline') return await agentOutline();
     if (name === 'read_full_document') { let out = ''; for (let n = 1; n <= numPages; n++) { out += `\n\n[Page ${n}]\n` + await ensureText(n); if (out.length > 48000) { out += '\n\n[…truncated…]'; break; } } return out.slice(0, 50000); }
     if (name === 'create_visual') { await generateVisual(a.id, String(args.description || '').trim() || 'A visual that helps explain the selected content.'); const vm = a.messages[a.messages.length - 1]; if (vm && vm.type === 'generated_visual' && !vm.error) return `Generated a ${vm.kind === 'image' ? 'image' : 'diagram'} titled "${vm.title}" — it is now shown to the reader in this thread.${vm.caption ? ' Caption: ' + vm.caption : ''} The reader can already see it — reply with at most ONE short sentence pointing to it (e.g. "Here's the diagram."); do NOT describe its contents or offer other versions.`; return 'The visual could not be generated: ' + ((vm && vm.error) || 'unknown error') + '. Answer in text instead.'; }
-    if (name === 'web_search') return await agentWeb(args.query || '');
+    if (name === 'web_search' && state.settings.enableWeb) return await agentWeb(args.query || '');
   } catch (e) { return 'Tool error: ' + (e.message || e); }
   return 'Unknown tool: ' + name;
 }
 async function aiAgentStep(provider, model, messages, tools) {
-  const r = await fetch('/api/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider, mode: 'agent', model, messages, tools, userKey: keyFor(provider) || undefined, baseUrl: state.settings.compatBaseUrl }) });
-  let j = {}; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(j.error || `Agent step failed (${r.status})`);
-  return j;
+  return providerRequest('text', { provider, mode: 'agent', model, messages, tools });
 }
 function agentChips(a, used) {
   const chips = [`Page ${a.page}`];   // chipRow() escapes each chip at render
@@ -1686,7 +1680,7 @@ async function askAIAgent(a, question, msg, provider) {
     // Guaranteed final answer: one more call with NO tools so the model must produce text.
     if (!answer) {
       msg.status = 'Writing the answer…'; save(); render();
-      const fin = await aiAgentStep(model, messages.concat([{ role: 'user', content: 'Give your best answer now in a few sentences using the gathered context. If the document lacks the detail, say briefly what is missing. Do not call tools.' }]), []);
+      const fin = await aiAgentStep(provider, model, messages.concat([{ role: 'user', content: 'Give your best answer now in a few sentences using the gathered context. If the document lacks the detail, say briefly what is missing. Do not call tools.' }]), []);
       answer = (fin.content || '').trim();
       msg.trace.push({ type: 'final', title: 'Final synthesis', text: answer });
     }
@@ -1726,6 +1720,7 @@ function visualContext(a, prompt) {
 }
 async function generateVisual(annId, prompt, typeHint) {
   const a = state.annotations.find(x => x.id === annId); if (!a) return;
+  if (!readyForAI(activeProvider())) return;
   state.ui.streamingId = a.id;   // follow this note's newest content while the visual generates
   const ip = pickImageProvider();
   const canImage = state.settings.enableVisuals && ip;
@@ -1784,6 +1779,7 @@ async function generateVisual(annId, prompt, typeHint) {
   } finally { if (state.ui.streamingId === a.id) state.ui.streamingId = null; }
 }
 function errHint(m) {
+  if (desktop) return String(m).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   if (/failed to fetch|networkerror|load failed/i.test(m)) return 'Could not reach the AI endpoint (/api/ai). This works on the deployed site; when opening the file locally without the server, add a key in Settings or run it via the deployment.';
   if (/no .*key available/i.test(m)) return m + ' (Settings → paste a key to use your own.)';
   return m;
@@ -1827,6 +1823,8 @@ function submitToNote(annId, rawText) {
 // Route a note message via the intent router (a fast model). Falls back to the legacy keyword
 // heuristics only if the router is unreachable (offline / no /api / quota). Leans to "answer" when unsure.
 async function routeAndAct(a, question, clean, forceEngage) {
+  if (desktop && !forceEngage) return;
+  if (!readyForAI(activeProvider())) return;
   let route;
   try {
     route = await routeMessage(a, question);
@@ -2113,7 +2111,7 @@ function annCard(a) {
   }
   // Inline thread composer — reply / ask a follow-up right inside the note (no detached bottom bar).
   const compose = `<div class="thread-compose">
-    <div class="men-box"><div class="men-hl" aria-hidden="true"></div><textarea class="tc-input men-input" rows="1" placeholder="Reply or ask a follow-up…"></textarea></div>
+    <div class="men-box"><div class="men-hl" aria-hidden="true"></div><textarea class="tc-input men-input" rows="1" placeholder="${desktop ? (askNextId === a.id ? 'Ask AI about this selection…' : 'Write a note, or type @ai to ask…') : 'Reply or ask a follow-up…'}"></textarea></div>
     <button class="tc-send" title="Send"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button>
   </div>`;
   const wrap = el(`<div class="card sel k-${cardKind(a)} ${a.resolved ? 'isres' : ''}" data-ann="${a.id}">
@@ -2250,7 +2248,9 @@ function ensureMathJax() {
     startup: { typeset: false, ready() { window.MathJax.startup.defaultReady(); typesetMath(); } },
   };
   const s = document.createElement('script');
-  s.src = desktop ? '/offline/mathjax/tex-svg.js' : 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js';
+  const embedded = READONLY && document.getElementById('pairedx-mathjax');
+  if (embedded) s.textContent = embedded.textContent;
+  else s.src = desktop ? '/offline/mathjax/tex-svg.js' : 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js';
   s.async = true; s.id = 'mathjax-script';
   s.onerror = () => { window.__mjLoading = false; };
   document.head.appendChild(s);
@@ -2355,6 +2355,7 @@ function saveMsgEdit(annId, msgId) {
 }
 // Edit the user's question AND re-run the AI: drop the stale answer(s) right after it, then re-ask.
 function saveAndReask(annId, msgId) {
+  if (!readyForAI(activeProvider())) return;
   const a = state.annotations.find(x => x.id === annId); if (!a) return;
   const m = a.messages.find(x => x.id === msgId); if (!m) return;
   const ta = document.querySelector(`.edit-input[data-editing="${msgId}"]`);
@@ -2793,6 +2794,11 @@ async function exportSelfContainedHTML(docId, saveFile = saveAsFile) {
     // Use function replacements so "$" in the inlined code/base64 is inserted verbatim (a plain
     // string replacement would treat "$&", "$1", etc. as substitution patterns and corrupt the code).
     const put = (re, out) => { html = html.replace(re, () => out); };
+    if (desktop) {
+      const math = await (await shareAsset('/offline/mathjax/tex-svg.js')).text();
+      put(/<head>/i, `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; worker-src blob:; connect-src data: blob:">`);
+      put(/<\/head>/i, '<script type="text/plain" id="pairedx-mathjax">' + inlineJs(math) + '</script></head>');
+    }
     put(/<link rel="(?:preload|preconnect)"[^>]*>\s*/g, '');
     put(/<link\b[^>]*href="\/assets\/ds\.css"[^>]*>/, '<style>\n' + design + '\n</style>');
     put(/<link\b[^>]*href="\/src\/styles\.css"[^>]*>/, '<style>\n' + css + '\n</style>');
@@ -3064,13 +3070,14 @@ function openSettings(note) {
   { const stI = $('#stImport', m); if (stI) stI.onclick = () => importNotesJSON(); }
   { const stD = $('#stDisconnect', m); if (stD) stD.onclick = () => { state.settings.storage = { mode: 'browser', folderName: '' }; save(); close(); toast('Folder sync off — notes stay in this browser.'); }; }
   $('#mSave', m).onclick = async () => {
-    if (desktop && ($('#kOpenrouter', m).value.trim() !== s.keys.openrouter || $('#kCompat', m).value.trim() !== s.keys.compat)) {
-      try { await desktop.storeKeys({ openrouter: $('#kOpenrouter', m).value.trim(), compat: $('#kCompat', m).value.trim() }); }
-      catch (e) { toast(e.message, 'err'); return; }
+    if (desktop) {
+      try { await desktop.saveSettings(m); }
+      catch (e) { toast(errHint(e.message), 'err'); return; }
+    } else {
+      s.keys.openrouter = $('#kOpenrouter', m).value.trim();
+      s.keys.compat = $('#kCompat', m).value.trim();
     }
     const defEl = $('.def-radio.on', m); if (defEl) s.provider = defEl.dataset.def;
-    s.keys.openrouter = $('#kOpenrouter', m).value.trim();
-    s.keys.compat = $('#kCompat', m).value.trim();
     s.compatBaseUrl = $('#cBase', m).value.trim();
     s.models.openrouter = $('#mOpenrouter', m).value.trim() || DEFAULT_MODELS.openrouter;
     s.models.openrouterImage = $('#mOpenrouterImg', m).value.trim() || DEFAULT_MODELS.openrouterImage;
@@ -3572,7 +3579,8 @@ async function boot() {
   if (desktop) {
     const sample = state.docs.find(d => d.kind === 'sample');
     if (sample) sample.sha = window.SAMPLE_NOTES_JSON?.document?.sha256;
-    try { state.settings.keys = await desktop.readKeys(); } catch (e) { toast('Could not unlock saved API keys.', 'err'); }
+    state.settings.keys = { openrouter: '', compat: '' };
+    try { await desktop.loadKeys(); } catch (e) { toast('Could not unlock saved API keys.', 'err'); }
   }
   // restore actor identity
   ACTORS.you.name = state.settings.actorName || 'You'; ACTORS.you.initials = state.settings.actorInitials || 'YO';

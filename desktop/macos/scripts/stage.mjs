@@ -11,8 +11,10 @@ const deps = path.join(desktop, 'node_modules');
 await fs.rm(stage, { recursive: true, force: true });
 await fs.mkdir(web, { recursive: true });
 const pkg = JSON.parse(await fs.readFile(path.join(desktop, 'package.json'), 'utf8'));
+const officialBuild = process.env.GITHUB_REPOSITORY === 'trojanuary/pair' && process.env.GITHUB_REF === 'refs/heads/mac-app' && process.env.GITHUB_EVENT_NAME === 'push';
 await fs.writeFile(path.join(stage, 'package.json'), JSON.stringify({
   name: pkg.name, productName: pkg.productName, version: pkg.version, main: pkg.main, license: pkg.license,
+  build: officialBuild ? { number: Number(process.env.GITHUB_RUN_NUMBER), attempt: Number(process.env.GITHUB_RUN_ATTEMPT) } : null,
 }));
 await build({ entryPoints: [path.join(desktop, 'main.cjs')], outfile: path.join(stage, 'main.cjs'),
   bundle: true, platform: 'node', format: 'cjs', external: ['electron'], legalComments: 'eof' });

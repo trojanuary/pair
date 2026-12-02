@@ -4,6 +4,9 @@
   if (!files) return;
   document.getElementById('btnShareHtml')?.remove();
   let reader;
+  let keyStatus = { openrouter: false, compat: false };
+  const savedKey = '••••••••';
+  const keyFields = { openrouter: '#kOpenrouter', compat: '#kCompat' };
   let pending = Promise.resolve();
   function run(work) {
     pending = pending.then(work).catch(error => reader.toast(error.message || String(error), 'err'));
@@ -26,12 +29,29 @@
     }
   }
   window.PairedXMac = {
-    open: files.open, drop: files.drop, readKeys: files.readKeys, storeKeys: files.storeKeys,
+    open: files.open, drop: files.drop, requestAI: files.requestAI,
+    async loadKeys() { keyStatus = await files.providerStatus(); },
+    hasKey(provider) { return !!keyStatus[provider]; },
+    async saveSettings(modal) {
+      const changes = { compatBase: modal.querySelector('#cBase').value.trim() };
+      for (const [provider, selector] of Object.entries(keyFields)) {
+        const value = modal.querySelector(selector).value.trim();
+        if (value !== savedKey) changes[provider] = value;
+      }
+      keyStatus = await files.storeKeys(changes);
+    },
     save: () => run(() => save()),
     settings(modal) {
       modal.querySelector('[data-pane="storage"]').textContent = 'Choose File → Save to keep the paper, notes, screenshots, and AI conversations in one PDF. File → Save As creates a copy.';
-      modal.querySelector('.set-lead').textContent = 'PairedX uses its hosted AI service. You can use the shared trial quota or add a provider key.';
-      modal.querySelector('[data-pane="ai"] .hint').textContent = 'Your provider keys are encrypted using the Mac keychain and sent to the PairedX AI service with each request.';
+      modal.querySelector('.set-lead').textContent = 'Read and annotate offline. To use AI, add your own API key. Your Mac sends requests directly to the provider you choose.';
+      modal.querySelector('#kOpenrouter').placeholder = 'Your OpenRouter API key';
+      for (const [provider, selector] of Object.entries(keyFields)) {
+        const input = modal.querySelector(selector);
+        input.value = keyStatus[provider] ? savedKey : '';
+        input.autocomplete = 'off';
+      }
+      modal.querySelector('.set-foot').textContent = 'Choose Ask AI, ask about the document, or type @ai in a note to send a request to your default provider.';
+      modal.querySelector('[data-pane="ai"] .hint').textContent = 'Saved keys are encrypted using the Mac keychain. Clear a key field and save to remove it.';
     },
     start(api) {
       reader = api;
