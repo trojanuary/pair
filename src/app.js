@@ -1806,18 +1806,22 @@ function focusThreadCompose() {
   go(); requestAnimationFrame(go); setTimeout(go, 60);
 }
 const focusComposer = focusThreadCompose;   // back-compat alias for existing callers
+// On desktop an email address or link containing @ai is still an ordinary note.
+function withoutAIMention(text) {
+  return (desktop ? text.replace(/(^|\s)@ai(?=$|\s|[,:;!?]|\.(?:\s|$))/ig, '$1') : text.replace(/@ai\b/ig, '')).trim();
+}
 // Add the user's message to a note and route it (visual request / question / @mention / “Ask AI”).
 function submitToNote(annId, rawText) {
   const text = (rawText || '').trim();
   const a = state.annotations.find(x => x.id === annId);
   if (!text || !a) return;
   if (a.messages.some(mm => mm.actor === 'you' && mm.type === 'comment' && mm.text === text && (Date.now() - new Date(mm.created_at).getTime()) < 5000)) return;
-  const clean = text.replace(/@ai\b/ig, '').trim();
+  const clean = withoutAIMention(text);
   a.messages.push({ id: uid('m'), actor: 'you', type: 'comment', text: text, created_at: nowISO() });
   a.auto_tags = Array.from(new Set([...(a.auto_tags || []), ...autoTag(text, a.source_type, 'comment')]));
   a.updated_at = nowISO(); save(); render(); focusThreadCompose();
   const forceAsk = askNextId === a.id; askNextId = null;   // user chose “Ask AI” on this note
-  const forceEngage = forceAsk || /@ai\b/i.test(text);     // an explicit @ai / “Ask AI” always engages the model
+  const forceEngage = forceAsk || clean !== text;
   routeAndAct(a, clean || text, clean, forceEngage);
 }
 // Route a note message via the intent router (a fast model). Falls back to the legacy keyword
@@ -2364,7 +2368,7 @@ function saveAndReask(annId, msgId) {
   const idx = a.messages.findIndex(x => x.id === msgId);
   while (idx + 1 < a.messages.length && a.messages[idx + 1].actor === 'ai') a.messages.splice(idx + 1, 1);
   state.ui.editing = null; a.updated_at = nowISO(); save(); render();
-  askAI(annId, newText.replace(/@ai\b/ig, '').trim() || newText);
+  askAI(annId, withoutAIMention(newText) || newText);
 }
 function confirmDialog(message, opts) {
   opts = opts || {};

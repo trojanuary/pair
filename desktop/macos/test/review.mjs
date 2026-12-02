@@ -94,8 +94,8 @@ export async function review(app, page, { fixture, original, openFile }) {
   assert.equal(await app.evaluate(() => globalThis.reviewCalls.length), 0);
   await setKey(app, page, sentinel, true);
   assert.equal((await fs.readFile(keyFile)).includes(sentinel), false);
-  await send('A private question to revisit later?');
-  await page.getByText('A private question to revisit later?', { exact: true }).first().waitFor();
+  await send('Ask reader@ai.example about this later?');
+  await page.getByText('Ask reader@ai.example about this later?', { exact: true }).first().waitFor();
   assert.equal(await app.evaluate(() => globalThis.reviewCalls.length), 0);
 
   await page.locator('.card.k-shot').click();
