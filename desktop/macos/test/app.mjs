@@ -74,7 +74,7 @@ async function write(app, page) {
   await fs.writeFile(original, Buffer.from(encoded[1], 'base64'));
   await openFile(app, page, original);
   // Replace only the upstream network response. The app still uses its own AI request path.
-  await setKey(page, 'write-test-key');
+  await setKey(app, page, 'write-test-key');
   await app.evaluate(({ session }, reply) => {
     session.fromPartition('pairedx-outbound').fetch = async (url, options) => {
       if (url !== 'https://openrouter.ai/api/v1/chat/completions' || options.headers.Authorization !== 'Bearer write-test-key') throw new Error('Unexpected provider request');

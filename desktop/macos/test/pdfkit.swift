@@ -75,9 +75,11 @@ if let id = previewWindow {
 }
 
 // Save a separate copy like an independent reviewer: amend an existing note, remove the
-// rectangle, and add a brand-new sticky. Keep the app's original fixture untouched.
+// document-level note, and add a brand-new sticky. Keep the app's original fixture untouched.
 highlight.contents = "Independent reviewer changed the highlight."
-page.removeAnnotation(square)
+guard let documentNote = owned.first(where: { $0.type == "Text" && $0.contents?.contains("What does the paper say on page two?") == true })
+else { fatalError("Missing the document-level annotation") }
+page.removeAnnotation(documentNote)
 let extra = PDFAnnotation(bounds: CGRect(x: 265, y: 540, width: 20, height: 20), forType: .text, withProperties: nil)
 extra.userName = "Independent reviewer"
 extra.contents = "New sticky note from an independent reviewer."

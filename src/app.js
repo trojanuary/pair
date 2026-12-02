@@ -3630,6 +3630,7 @@ async function boot() {
   // Pre-cache all page text in the background so AI context retrieval + document search
   // can draw on the whole document (not just visited pages).
   if (desktop) await desktop.start({
+    openSettings,
     openPdfFile, current: () => state.docs.find(d => d.id === state.ui.activeDoc && !d.trashed), bytes: loadDocBytes, notes: notesJSONForExport, toast,
     shareHTML: exportSelfContainedHTML,
     didSave() { save(); renderTree(); flashSaved(); },

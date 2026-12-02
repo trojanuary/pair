@@ -62,6 +62,7 @@
       document.getElementById('btnSaveNotes').title = 'Save PDF';
       document.getElementById('btnImportNotes')?.remove();
       files.onCommand((action, value) => run(async () => {
+        if (action === 'settings') return reader.openSettings();
         if (action === 'error') return reader.toast(value, 'err');
         if (action === 'open') return reader.openPdfFile(new File([value.bytes], value.name, { type: 'application/pdf' }), value);
         if (action === 'share-html') {

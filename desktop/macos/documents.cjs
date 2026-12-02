@@ -1,4 +1,5 @@
 const { createHash, randomUUID } = require('node:crypto');
+const { deflateSync, inflateSync } = require('node:zlib');
 const {
   PDFDocument, PDFName, PDFDict, PDFArray, PDFRef, PDFRawStream, PDFHexString, PDFString,
   decodePDFRawStream,
@@ -10,6 +11,8 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const identity = /^[a-f0-9]{64}$/;
 const manifestKey = key('PairedXWorkspace');
 const markKey = key('PairedXDocument');
+const noteIdKey = key('PairedXNoteID');
+const noteDataKey = key('PairedXNoteData');
 const load = bytes => PDFDocument.load(bytes, { updateMetadata: false });
 
 function fileTree(pdf, create) {
@@ -64,6 +67,32 @@ function findWorkspace(pdf) {
   return null;
 }
 
+// Apple PDFKit can discard the embedded-file tree and the standard /NM identifier when
+// saving. It retains custom string values on surviving annotations, including their rich note.
+function recoverFromMarks(pdf) {
+  let documentId;
+  const annotations = [];
+  for (const [index, page] of pdf.getPages().entries()) {
+    for (const ref of page.node.Annots()?.asArray() || []) {
+      const mark = pdf.context.lookupMaybe(ref, PDFDict);
+      if (!mark?.has(noteDataKey)) continue;
+      const owner = mark.lookup(markKey)?.decodeText?.();
+      if (!identity.test(owner)) continue;
+      // Pages assembled from different documents retain their independent native markup.
+      if (documentId && documentId !== owner) return null;
+      try {
+        const bytes = Buffer.from(mark.lookup(noteDataKey).decodeText(), 'base64');
+        const note = JSON.parse(inflateSync(bytes, { maxOutputLength: 128 * 1024 * 1024 }).toString('utf8'));
+        if (typeof note.id !== 'string' || note.id !== mark.lookup(noteIdKey)?.decodeText?.()) continue;
+        documentId = owner;
+        note.page = index + 1;
+        annotations.push(note);
+      } catch { /* Keep the original native mark if an editor damaged its private data. */ }
+    }
+  }
+  return documentId ? { data: { format: 'PairedX', version: 1, documentId, annotations } } : null;
+}
+
 function nativeComment(note) {
   let content = null;
   for (const message of note.messages || []) {
@@ -80,7 +109,7 @@ function nativeComment(note) {
 async function readDocument(bytes) {
   const pdf = await load(bytes);
   const revision = digest(bytes);
-  const workspace = findWorkspace(pdf);
+  const workspace = findWorkspace(pdf) || recoverFromMarks(pdf);
   if (!workspace) return { bytes, documentId: revision, revision, annotations: null };
   const { fileRef, streamRef, data } = workspace;
   if (data.format !== 'PairedX' || data.version !== 1 || !identity.test(data.documentId) || !Array.isArray(data.annotations)) {
@@ -94,7 +123,8 @@ async function readDocument(bytes) {
     for (let i = (annots?.size() || 0) - 1; i >= 0; i--) {
       const ref = annots.get(i);
       const mark = pdf.context.lookupMaybe(ref, PDFDict);
-      const name = mark?.lookup(key('NM'))?.decodeText?.();
+      const stableId = mark?.lookup(noteIdKey)?.decodeText?.();
+      const name = stableId ? 'PairedX-' + stableId : mark?.lookup(key('NM'))?.decodeText?.();
       const note = notes.get(name);
       if (!note || (mark.has(markKey) && mark.lookup(markKey)?.decodeText?.() !== data.documentId)) continue;
       const contents = mark.lookup(key('Contents'))?.decodeText?.() || '';
@@ -120,11 +150,13 @@ async function readDocument(bytes) {
       if (parent) { mark.set(key('PairedXLink' + link), text(parent)); mark.delete(key(link)); }
     }
   }
-  const tree = fileTree(pdf, false);
-  if (tree) setPairs(pdf, tree, attachmentPairs(tree).filter(([, ref]) => ref !== fileRef));
-  pdf.catalog.delete(manifestKey);
-  pdf.context.delete(fileRef);
-  pdf.context.delete(streamRef);
+  if (fileRef) {
+    const tree = fileTree(pdf, false);
+    if (tree) setPairs(pdf, tree, attachmentPairs(tree).filter(([, ref]) => ref !== fileRef));
+    pdf.catalog.delete(manifestKey);
+    pdf.context.delete(fileRef);
+    pdf.context.delete(streamRef);
+  }
   return { bytes: await pdf.save({ updateFieldAppearances: false }), documentId: data.documentId, revision, annotations: data.annotations };
 }
 
@@ -153,6 +185,7 @@ function addMark(pdf, page, note, documentId) {
   const mark = pdf.context.obj({
     Type: 'Annot', Subtype: kind, P: page.ref, Rect: [x0, y0, x1, y1], F: 4,
     T: text('PairedX'), NM: text('PairedX-' + note.id), PairedXDocument: text(documentId),
+    PairedXNoteID: text(note.id), PairedXNoteData: PDFString.of(deflateSync(JSON.stringify(note)).toString('base64')),
     Contents: text(nativeComment(note)),
     C: kind === 'Square' ? [0.15, 0.47, 0.47] : [1, 0.85, 0.2],
   });

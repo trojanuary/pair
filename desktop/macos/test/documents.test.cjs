@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { PDFDocument, PDFName, PDFArray, degrees } = require('pdf-lib');
+const { PDFDocument, PDFName, PDFArray, PDFHexString, degrees } = require('pdf-lib');
 const { readDocument, writeDocument, digest } = require('../documents.cjs');
 const { documentFiles } = require('../files.cjs');
 
@@ -85,7 +85,7 @@ test('retains external comment edits, deletions and reply links across repeated 
   const parent = annots.get(1);
   // Emulate an editor that rewrites standard annotations and strips private metadata.
   const mark = annots.lookup(1);
-  mark.set(name('Contents'), require('pdf-lib').PDFHexString.fromText('Edited by another reader.'));
+  mark.set(name('Contents'), PDFHexString.fromText('Edited by another reader.'));
   mark.delete(name('PairedXDocument'));
   annots.remove(2);
   page.node.addAnnot(pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: 'Text', Rect: [5, 5, 15, 15], IRT: parent })));
@@ -103,4 +103,22 @@ test('retains external comment edits, deletions and reply links across repeated 
     const reply = marks.find(a => a.has(name('IRT')));
     assert.equal(reply.lookup(name('IRT')).lookup(name('Contents')).decodeText(), 'Edited by another reader.');
   }
+});
+
+
+test('recovers rich notes from surviving native annotations after PDFKit-style metadata loss', async () => {
+  const input = await sample(), id = digest(input);
+  const screenshot = { ...note, id: 'ann_capture', source_type: 'screenshot', screenshot: 'data:image/png;base64,YQ==' };
+  const pdf = await PDFDocument.load(await writeDocument(input, id, [note, screenshot]));
+  pdf.catalog.delete(PDFName.of('Names'));
+  pdf.catalog.delete(PDFName.of('PairedXWorkspace'));
+  const marks = pdf.getPages()[0].node.Annots();
+  for (let i = 0; i < marks.size(); i++) marks.lookup(i).delete(PDFName.of('NM'));
+  marks.lookup(1).set(PDFName.of('Contents'), PDFHexString.fromText('A native revision.'));
+  const recovered = await readDocument(await pdf.save());
+  assert.equal(recovered.documentId, id);
+  assert.deepEqual(recovered.annotations.find(a => a.id === screenshot.id), screenshot);
+  const thread = recovered.annotations.find(a => a.id === note.id).messages;
+  assert.deepEqual(thread.slice(0, 2), note.messages);
+  assert.equal(thread.at(-1).text, 'A native revision.');
 });

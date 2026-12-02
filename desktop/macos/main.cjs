@@ -38,7 +38,7 @@ async function serve(request) {
   } catch { return new Response(null, { status: 404 }); }
 }
 
-let window, files, ready = false;
+let window, files, ready = false, pendingSettings = false;
 const pendingFiles = [];
 let jobs = Promise.resolve();
 function serialize(job) {
@@ -115,7 +115,11 @@ else {
     protocol.handle('pairedx', serve);
     session.defaultSession.setPermissionRequestHandler((contents, perm, callback) =>
       callback(contents === window?.webContents && perm === 'clipboard-sanitized-write'));
-    handle('reader-ready', () => { ready = true; openPaths(pendingFiles.splice(0)); });
+    handle('reader-ready', () => {
+      ready = true;
+      openPaths(pendingFiles.splice(0));
+      if (pendingSettings) { pendingSettings = false; send('settings'); }
+    });
     handle('pick-pdf', pickPDF);
     handle('drop-pdfs', paths => openPaths(paths.filter(isPdfArg)));
     handle('save-pdf', payload => serialize(() => files.save(payload, async defaultPath => {
@@ -138,7 +142,8 @@ else {
     handle('ask-provider', (kind, request) => requestAI(kind, request, keys, fetch));
     const template = [
       ...(process.platform === 'darwin' ? [{ role: 'appMenu', submenu: [
-        { role: 'about' }, updateItem, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+        { role: 'about' }, { id: 'reader-settings', label: 'Settings…', accelerator: 'CmdOrCtrl+,',
+          click: async () => { await showWindow(); if (ready) send('settings'); else pendingSettings = true; } }, updateItem, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
         { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
       ] }] : [{ label: 'Help', submenu: [updateItem] }]),
       { label: 'File', submenu: [

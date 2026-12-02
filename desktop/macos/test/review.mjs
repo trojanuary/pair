@@ -5,8 +5,10 @@ import path from 'node:path';
 import documents from '../documents.cjs';
 import { PDFDocument, PDFName } from 'pdf-lib';
 
-export async function setKey(page, key, enableWeb = false) {
-  await page.locator('#btnSettings').click();
+export async function setKey(app, page, key, enableWeb = false) {
+  if (process.platform === 'darwin') {
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('reader-settings').click());
+  } else await page.locator('#btnSettings').click();
   await page.locator('#kOpenrouter').fill(key);
   if (enableWeb && !await page.locator('#tgWeb').evaluate(el => el.classList.contains('on'))) await page.locator('#tgWeb').click();
   await page.locator('#mSave').click();
@@ -90,7 +92,7 @@ export async function review(app, page, { fixture, original, openFile }) {
   await page.locator('.set-note').filter({ hasText: 'Add your own OpenRouter key' }).waitFor();
   await page.locator('#mCancel').click();
   assert.equal(await app.evaluate(() => globalThis.reviewCalls.length), 0);
-  await setKey(page, sentinel, true);
+  await setKey(app, page, sentinel, true);
   assert.equal((await fs.readFile(keyFile)).includes(sentinel), false);
   await send('A private question to revisit later?');
   await page.getByText('A private question to revisit later?', { exact: true }).first().waitFor();
@@ -144,7 +146,7 @@ export async function review(app, page, { fixture, original, openFile }) {
   assert.equal(download.link, 'https://github.com/trojanuary/pair/actions/runs/321/artifacts/123');
   assert.equal(download.urls.length, 2);
   assert.ok(download.urls.every(url => url.startsWith('https://api.github.com/repos/trojanuary/pair/actions/')));
-  await setKey(page, '');
+  await setKey(app, page, '');
   await assert.rejects(fs.stat(keyFile), { code: 'ENOENT' });
   console.log('Verified offline notes, key gating and removal, all document tools, vision, web search, diagrams, images, exports and manual updates with a simulated provider.');
 }
@@ -153,7 +155,9 @@ export async function externalReview(app, page, { fixture, openFile }) {
   const reviewed = path.join(fixture, 'Apple-reviewed.pdf');
   const destination = path.join(fixture, 'Reader-roundtrip.pdf');
   const input = await documents.readDocument(await fs.readFile(reviewed));
-  console.log('Apple PDFKit retained the embedded PairedX workspace:', Array.isArray(input.annotations));
+  assert.ok(input.annotations?.some(a => a.source_type === 'screenshot' && a.messages.some(m => m.type === 'generated_visual' && m.image)));
+  assert.ok(input.annotations.some(a => a.messages?.some(m => m.actor === 'pdf_reviewer')));
+  console.log('Recovered the editable thread and captured and generated images after Apple PDFKit saved the paper.');
   await openFile(app, page, reviewed);
   await saveCopy(app, page, 'Save As…', destination);
   const output = await PDFDocument.load(await fs.readFile(destination));
@@ -161,11 +165,10 @@ export async function externalReview(app, page, { fixture, openFile }) {
   const contents = native.map(a => a.lookup(PDFName.of('Contents'))?.decodeText?.());
   assert.ok(contents.includes('Independent reviewer changed the highlight.'));
   assert.ok(contents.includes('New sticky note from an independent reviewer.'));
-  assert.ok(!native.some(a => a.lookup(PDFName.of('Subtype')) === PDFName.of('Square')));
-  if (input.annotations) {
-    const saved = await documents.readDocument(await fs.readFile(destination));
-    assert.equal(saved.documentId, input.documentId);
-    assert.ok(saved.annotations.some(n => n.source_type === 'screenshot' && n.screenshot?.startsWith('data:image/')));
-  }
+  assert.ok(!contents.some(text => text?.includes('What does the paper say on page two?')));
+  assert.ok(native.some(a => a.lookup(PDFName.of('Subtype')) === PDFName.of('Square')));
+  const saved = await documents.readDocument(await fs.readFile(destination));
+  assert.equal(saved.documentId, input.documentId);
+  assert.ok(saved.annotations.some(n => n.source_type === 'screenshot' && n.screenshot?.startsWith('data:image/')));
   console.log('Opening the Apple-edited PDF in the app and saving a new copy preserved its native review.');
 }
