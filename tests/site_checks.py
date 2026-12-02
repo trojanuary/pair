@@ -121,8 +121,18 @@ def wide_line(driver, page):
 
 
 def page_offset(driver):
-    """How far the page itself has scrolled. The app lays out in the window, so this should stay 0."""
-    return driver.execute_script("const s = document.scrollingElement; return [Math.round(s.scrollTop), s.scrollHeight, innerHeight]")
+    """How far the page and the visible area have moved. The app lays out in the window, so both stay 0."""
+    return driver.execute_script("""
+      const s = document.scrollingElement, v = window.visualViewport;
+      return [Math.round(s.scrollTop), Math.round(v ? v.offsetTop + v.pageTop : 0), s.scrollHeight, innerHeight];
+    """)
+
+
+def capture(driver, path):
+    """Save the driver's screenshot and, on a Mac, the real screen next to it."""
+    driver.save_screenshot(str(path))
+    if sys.platform == "darwin":
+        subprocess.run(["screencapture", "-x", str(path.with_name(path.stem + "-screen.png"))], check=False)
 
 
 def send_note(driver, text):
@@ -277,9 +287,12 @@ def main():
         options.add_argument("--headless=new")
         driver = webdriver.Chrome(options=options)
     try:
-        driver.set_window_size(1400, 900)
+        driver.set_window_size(1000, 700)  # small enough to fit the screen of a CI Mac (1024x768)
         driver.get(url + "/app")
         wait_for(driver, "return document.querySelector('.textLayer span')")
+        time.sleep(1)
+        if args.screenshot:
+            capture(driver, args.screenshot.with_name(args.screenshot.stem + "-loaded.png"))
         print(f"{args.browser} {driver.capabilities.get('browserVersion')}", flush=True)
         offsets = [("loaded", page_offset(driver))]
         check_page_policy(driver, url)
@@ -289,17 +302,16 @@ def main():
         offsets.append(("notes", page_offset(driver)))
         print("Notes: plain notes sent nothing, @ai sent without web search, MathJax typeset the answer, placeholder fits", flush=True)
         if args.screenshot:
-            driver.save_screenshot(str(args.screenshot))
-            if sys.platform == "darwin":  # the real screen, to compare with the driver's own capture
-                subprocess.run(["screencapture", "-x", str(args.screenshot.with_name(args.screenshot.stem + "-screen.png"))], check=False)
+            capture(driver, args.screenshot)
         check_find(driver)
         offsets.append(("find", page_offset(driver)))
         print("Find: matches highlighted", flush=True)
         check_selection(driver)
         offsets.append(("selection", page_offset(driver)))
         print("Selection: a drag past the line end stayed on its line and became a highlight", flush=True)
-        # [scrollTop, scrollHeight, window height] of the page after each step.
-        assert all(offset[0] == 0 for _, offset in offsets), f"The whole app scrolled out of place: {offsets}"
+        # [page scrollTop, visible-area offset, page height, window height] after each step.
+        print("Offsets:", offsets, flush=True)
+        assert all(offset[0] == 0 and offset[1] == 0 for _, offset in offsets), f"The whole app moved out of place: {offsets}"
         print("Layout: the app stayed in the window throughout", flush=True)
         violations = [v for v in driver.execute_script("return window.violations") if not v.startswith("script-src eval")]
         assert not violations, violations
