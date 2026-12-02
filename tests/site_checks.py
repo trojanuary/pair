@@ -122,6 +122,42 @@ def placeholder_fits(driver):
     """)
 
 
+OCR = """
+  const done = arguments[arguments.length - 1], steps = [];
+  const finish = result => { clearTimeout(timer); done(result); };
+  const timer = setTimeout(() => finish('stopped after 90 s at: ' + steps.join(' > ') + ' | CSP violations: ' + (window.violations || []).join(', ')), 90000);
+  const step = name => { if (steps.at(-1) !== name) steps.push(name); };
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  s.onerror = () => finish('Tesseract did not load');
+  s.onload = async () => {
+    step('script loaded');
+    try {
+      // The same CDN options as createTesseractWorker() in src/app.js.
+      const worker = await Tesseract.createWorker('eng', 1, {
+        workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+        corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
+        langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+        logger: m => step(m.status), errorHandler: e => finish('worker error: ' + e),
+      });
+      const canvas = document.createElement('canvas'); canvas.width = 420; canvas.height = 90;
+      const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 420, 90);
+      ctx.fillStyle = '#000'; ctx.font = '48px serif'; ctx.fillText('Scanned text', 20, 62);
+      const { data } = await worker.recognize(canvas);
+      await worker.terminate();
+      finish(data.text.trim());
+    } catch (e) { finish('OCR failed at ' + steps.join(' > ') + ': ' + e); }
+  };
+  document.head.appendChild(s);
+"""
+
+
+def run_ocr(driver):
+    """OCR a drawn line of text with Tesseract from its CDN; returns the text or where it stopped."""
+    driver.set_script_timeout(110)
+    return driver.execute_async_script(OCR)
+
+
 def check_page_policy(driver, url):
     header = urlopen(url + "/app").headers["Content-Security-Policy"]
     assert header and "'unsafe-eval'" not in header, header
@@ -134,30 +170,11 @@ def check_page_policy(driver, url):
     time.sleep(0.5)
     assert driver.execute_script("return window.evalRan") is None, "string eval ran despite the CSP"
 
-    driver.set_script_timeout(180)
-    text = driver.execute_async_script("""
-      const done = arguments[arguments.length - 1];
-      const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
-      s.onerror = () => done('Tesseract did not load');
-      s.onload = async () => {
-        try {
-          const worker = await Tesseract.createWorker('eng', 1, {
-            workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
-            corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
-            langPath: 'https://tessdata.projectnaptha.com/4.0.0',
-          });
-          const canvas = document.createElement('canvas'); canvas.width = 420; canvas.height = 90;
-          const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 420, 90);
-          ctx.fillStyle = '#000'; ctx.font = '48px serif'; ctx.fillText('Scanned text', 20, 62);
-          const { data } = await worker.recognize(canvas);
-          await worker.terminate();
-          done(data.text.trim());
-        } catch (e) { done('OCR failed: ' + e); }
-      };
-      document.head.appendChild(s);
-    """)
-    assert "Scanned text" in text, text
+    text = run_ocr(driver)
+    if "Scanned text" not in text:
+        # Tell a CSP problem from a Safari or network one: run the same OCR on a page without the CSP.
+        driver.get(url + "/features.html")
+        raise AssertionError(f"OCR under the CSP: {text!r}. Same OCR without the CSP: {run_ocr(driver)!r}")
 
 
 def check_notes(driver, calls):
