@@ -322,6 +322,7 @@ Use a PDF with two wrapped bullet entries above another section heading.
 2. Keep the mouse down. Drag left of the next bullet, then back above the starting line. The moving end should follow the nearest line, and the starting character should stay fixed.
 3. Release, choose **Highlight**, and switch to single-page view. Use the highlighter for a second drag that starts in the indent. Pausing mid-drag should create zero notes and releasing should create one.
 4. Reload and check both quoted passages and the positions of the highlights. On a touch device, use the native selection handles and the mobile Highlight button.
+5. In a figure with a vertical or diagonal label, drag from its first character to just beyond its last. The selection should include the entire label.
 
 The automated regression generates its own PDF and runs locally. With Python Playwright, its browsers, and ReportLab installed, run `python tests/pdf_selection.py`.
 

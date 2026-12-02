@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+from math import hypot
 from pathlib import Path
 from threading import Thread
 from urllib.parse import urlsplit
@@ -48,6 +49,12 @@ def paper():
         text(150, y - 20, date)
     text(40, 555, "REVIEW", "Times-Bold")
     text(55, 531, "Unrelated review text.")
+    for x, angle, label in [(95, 90, "Vertical chart label"), (270, 45, "Diagonal chart label")]:
+        pdf.saveState()
+        pdf.translate(x, 310)
+        pdf.rotate(angle)
+        text(0, 0, label)
+        pdf.restoreState()
     pdf.save()
     return {"name": "Selection proof.pdf", "mimeType": "application/pdf", "buffer": data.getvalue()}
 
@@ -151,6 +158,26 @@ def check_mouse(page, url):
     page.locator("#toolCursor").click()
     layer.get_by_text("REVIEW", exact=True).dblclick()
     assert selected(page) == "REVIEW", selected(page)
+    for label in ("Vertical chart label", "Diagonal chart label"):
+        run = layer.get_by_text(label, exact=True)
+        run.scroll_into_view_if_needed()
+        # Measure the first and last caret, then drag the real mouse beyond the last glyph.
+        start, end = run.evaluate("""el => {
+          const node = el.firstChild, r = document.createRange();
+          return [0, node.length].map(i => {
+            r.setStart(node, i); r.collapse(true);
+            const b = r.getBoundingClientRect();
+            return [b.left + b.width / 2, b.top + b.height / 2];
+          });
+        }""")
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        length = hypot(dx, dy)
+        ux, uy = dx / length, dy / length
+        page.mouse.move(start[0] + ux, start[1] + uy)
+        page.mouse.down()
+        move(page, end[0] + 12 * ux, end[1] + 12 * uy)
+        page.mouse.up()
+        assert selected(page) == label, (label, selected(page))
 
 
 def check_touch(browser, url):
@@ -218,7 +245,7 @@ def main():
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 check_mouse(page, url)
                 assert not errors, errors
-                print(f"{name} {browser.version} passed drag, reverse, save, reopen and double-click", flush=True)
+                print(f"{name} {browser.version} passed drag, reverse, save, reopen, double-click and rotated text", flush=True)
                 if name in ("chromium", "webkit"):
                     check_touch(browser, url)
                     print(f"{name} passed touch input and the mobile highlight toolbar", flush=True)

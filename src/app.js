@@ -829,40 +829,80 @@ function wireTextDragging(scroller) {
     return null;
   }
 
+  function measureTextRuns(layer, page) {
+    const directions = new Map();
+    for (const span of layer.querySelectorAll('span:not(.markedContent)')) {
+      if (!span.textContent.trim()) continue;
+      const r = span.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      // PDF.js emits rotate(...deg) for tilted text, optionally followed by scaleX().
+      const rotation = span.style.transform.match(/rotate\(([^)]+)deg\)/);
+      const degrees = rotation ? (Number(rotation[1]) % 360 + 360) % 360 : 0;
+      const angle = degrees % 180;
+      if (!directions.has(angle)) {
+        const radians = angle * Math.PI / 180;
+        directions.set(angle, { ux: Math.cos(radians), uy: Math.sin(radians), runs: [] });
+      }
+      const group = directions.get(angle);
+      let width = r.width, height = r.height;
+      if (angle) {
+        // The screen-aligned bounds include the tilt. Recover the run's length
+        // from the longer projection of its baseline and its unrotated line height.
+        height = parseFloat(getComputedStyle(span).height);
+        const c = Math.abs(group.ux), s = Math.abs(group.uy);
+        width = c > s ? (r.width - s * height) / c : (r.height - c * height) / s;
+      }
+      const reversed = (degrees >= 180) !== (span.dir === 'rtl');
+      if (width > 0 && height > 0) group.runs.push({ span, width, height, reversed,
+        x: r.left - page.left + r.width / 2, y: r.top - page.top + r.height / 2 });
+    }
+    return directions;
+  }
+
   function caretAt(layer, x, y) {
     const hit = document.elementFromPoint(x, y)?.closest('span');
     const caret = layer.contains(hit) && textCaret(hit, x, y);
     if (caret) return caret;
 
     const page = layer.getBoundingClientRect();
-    let runs = drag.pages.get(layer);
-    if (!runs) {
-      runs = [];
-      for (const span of layer.querySelectorAll('span:not(.markedContent)')) {
-        if (!span.textContent.trim()) continue;
-        const r = span.getBoundingClientRect();
-        if (r.width && r.height) runs.push({ span, left: r.left - page.left, right: r.right - page.left,
-          top: r.top - page.top, bottom: r.bottom - page.top });
-      }
-      drag.pages.set(layer, runs);
-    }
-    // Use page-relative boxes so scrolling during the drag does not invalidate them.
+    // Page-relative geometry stays valid while the reader scrolls.
+    if (!drag.pages.has(layer)) drag.pages.set(layer, measureTextRuns(layer, page));
     const px = x - page.left, py = y - page.top;
-    let nearest, bestY = Infinity, bestX = Infinity;
-    for (const run of runs) {
-      const dy = Math.max(run.top - py, 0, py - run.bottom);
-      const dx = Math.max(run.left - px, 0, px - run.right);
-      if (dy < bestY - 0.5 || (Math.abs(dy - bestY) <= 0.5 && dx < bestX)) {
-        nearest = run; bestY = dy; bestX = dx;
+    let nearest, cx, cy, edge, bestDistance = Infinity;
+    for (const { ux, uy, runs } of drag.pages.get(layer).values()) {
+      let candidate, along, bestLine = Infinity, bestGap = Infinity, distance = Infinity;
+      for (const run of runs) {
+        const dx = px - run.x, dy = py - run.y;
+        const inline = dx * ux + dy * uy, across = dy * ux - dx * uy;
+        const line = Math.max(0, Math.abs(across) - run.height / 2);
+        const gap = Math.max(0, Math.abs(inline) - run.width / 2);
+        distance = Math.min(distance, line * line + gap * gap);
+        if (line < bestLine - 0.5 || (Math.abs(line - bestLine) <= 0.5 && gap < bestGap)) {
+          candidate = run; along = inline; bestLine = line; bestGap = gap;
+        }
+      }
+      // Choose the nearby text direction first (e.g. a chart label beside a
+      // paragraph). Within that direction, stay on the nearest visual line.
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        nearest = candidate;
+        const limit = Math.max(0, nearest.width / 2 - 0.5);
+        const offset = Math.max(-limit, Math.min(along, limit));
+        cx = nearest.x + ux * offset; cy = nearest.y + uy * offset;
+        edge = Math.abs(along) >= nearest.width / 2 ? Math.sign(along) : 0;
       }
     }
+    // Let the browser map the point to a character, including for scaled text,
+    // right-to-left scripts and the markup wrapped around search hits.
     if (!nearest) return null;
-    const { span, left, right, top, bottom } = nearest;
-    // Ask the browser for the character inside the chosen run. This also handles
-    // scaled fonts, right-to-left text and the markup wrapped around search hits.
-    const inset = Math.min(0.5, (right - left) / 2);
-    const cx = Math.max(left + inset, Math.min(px, right - inset)) + page.left;
-    return textCaret(span, cx, page.top + (top + bottom) / 2);
+    const point = textCaret(nearest.span, page.left + cx, page.top + cy);
+    if (point || !edge) return point;
+    // At a fractional-pixel edge Firefox can hit the page even just inside the
+    // run. A pointer beyond the run belongs at its first or last text offset.
+    const atEnd = (edge > 0) !== nearest.reversed;
+    const nodes = document.createTreeWalker(nearest.span, NodeFilter.SHOW_TEXT);
+    const node = atEnd ? nodes.lastChild() : nodes.firstChild();
+    return node ? { node, offset: atEnd ? node.length : 0 } : null;
   }
 
   function applyRange() {
@@ -978,11 +1018,7 @@ function positionSelPop() {
   const range = sel.getRangeAt(0);
   const backwards = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
   const end = range.cloneRange(); end.collapse(backwards);
-  let rect = end.getClientRects()[0];
-  if (!rect?.height) {
-    const rects = range.getClientRects();
-    rect = rects[backwards ? 0 : rects.length - 1];
-  }
+  const rect = end.getClientRects()[0] || [...range.getClientRects()].at(backwards ? 0 : -1);
   if (!rect) return;
   const pw = pop.offsetWidth || 220, ph = pop.offsetHeight || 40;
   pop.style.left = clamp(rect.left + rect.width / 2 - pw / 2, 8, window.innerWidth - pw - 8) + 'px';
@@ -3416,7 +3452,8 @@ function wire() {
   $('#btnSearch').onclick = () => { const b = document.getElementById('findBar'); (b && !b.classList.contains('hidden')) ? closeFind() : openFind(); };
   document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && (e.key === 'f' || e.key === 'F') && numPages > 0) { e.preventDefault(); openFind(); } });
   { const _bx = $('#btnExportTop'); if (_bx) _bx.onclick = openExport; }
-  wireTextDragging($('#rdScroll'));
+  // The packaged Mac reader installs its own mouse selection handler.
+  if (!window.PairedXMac) wireTextDragging($('#rdScroll'));
   // selection popover
   document.addEventListener('mouseup', e => { const t = e.target; if (t && t.nodeType === 1 && t.closest('#selPop')) return; setTimeout(onTextSelect, 0); });
   // iOS dispatches `mouseup` only for taps: a long-press that makes a selection is consumed by the
