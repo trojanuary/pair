@@ -1,0 +1,248 @@
+"""Check the website in a real browser: the page policy, PDF rendering, math, OCR, what notes send,
+and drag selection. Written for Safari (safaridriver), which Playwright cannot drive.
+
+    sudo safaridriver --enable        # once per Mac
+    python tests/site_checks.py --browser safari
+
+Requires Selenium, ReportLab and Python Playwright (only for the sample PDF in pdf_selection.py).
+The server below applies the headers from vercel.json, like Vercel does, and stands in for /api/ai.
+"""
+
+import argparse
+import base64
+import json
+import re
+import time
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.request import urlopen
+
+from selenium import webdriver
+from selenium.webdriver.common.actions.action_builder import ActionBuilder
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support.ui import WebDriverWait
+
+from pdf_selection import paper
+
+
+def serve(root):
+    config = json.loads((root / "vercel.json").read_text())
+    calls = []
+
+    class Site(SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def translate_path(self, path):
+            for rewrite in config.get("rewrites", []):
+                if path.split("?")[0] == rewrite["source"]:
+                    path = rewrite["destination"]
+            return super().translate_path(path)
+
+        def end_headers(self):
+            for rule in config.get("headers", []):
+                if re.fullmatch(rule["source"], self.path.split("?")[0]):
+                    for header in rule["headers"]:
+                        self.send_header(header["key"], header["value"])
+            super().end_headers()
+
+        def do_GET(self):
+            if self.path.startswith("/_vercel/insights/"):
+                return self.reply(b"", "text/javascript")
+            super().do_GET()
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            calls.append(body)
+            if body.get("maxTokens") == 220:  # the intent router
+                answer = {"text": '{"intent":"answer","tags":[]}'}
+            elif body.get("mode") == "agent":
+                answer = {"content": "Stub answer with math \\(x^2\\).", "tool_calls": None}
+            else:
+                answer = {"text": "Stub answer with math \\(x^2\\)."}
+            self.reply(json.dumps(answer).encode(), "application/json")
+
+        def reply(self, data, kind):
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Site, directory=root))
+    Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}", calls
+
+
+def wait_for(driver, script, timeout=30):
+    WebDriverWait(driver, timeout, poll_frequency=0.2).until(lambda d: d.execute_script(script))
+
+
+def drag(driver, points):
+    """Press at the first point, move through the rest, and keep the button down."""
+    actions = ActionBuilder(driver)
+    actions.pointer_action.move_to_location(*points[0]).pointer_down()
+    for x, y in points[1:]:
+        actions.pointer_action.move_to_location(x, y)
+    actions.perform()
+
+
+def release(driver):
+    actions = ActionBuilder(driver)
+    actions.pointer_action.pointer_up()
+    actions.perform()
+
+
+def wide_line(driver, page):
+    """Viewport points across a wide run of body text on a page, scrolled to the middle of the window."""
+    return driver.execute_script("""
+      const spans = [...document.querySelectorAll(`#contPages .pg[data-page="${arguments[0]}"] .textLayer span`)];
+      const span = spans.find(s => s.getBoundingClientRect().width > 150);
+      span.scrollIntoView({ block: 'center' });
+      const r = span.getBoundingClientRect();
+      return [[Math.round(r.left + 3), Math.round(r.top + r.height / 2)], [Math.round(r.right - 3), Math.round(r.top + r.height / 2)]];
+    """, page)
+
+
+def send_note(driver, text):
+    driver.switch_to.active_element.send_keys(text + Keys.ENTER)
+    time.sleep(1.5)
+
+
+def placeholder_fits(driver):
+    return driver.execute_script("""
+      const el = document.activeElement, cs = getComputedStyle(el);
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return [el.placeholder, Math.ceil(ctx.measureText(el.placeholder).width), Math.floor(room)];
+    """)
+
+
+def check_page_policy(driver, url):
+    header = urlopen(url + "/app").headers["Content-Security-Policy"]
+    assert header and "'unsafe-eval'" not in header, header
+    assert driver.execute_script("return typeof window.va") == "function", "the hashed analytics stub did not run"
+    driver.execute_script("""
+      window.violations = [];
+      document.addEventListener('securitypolicyviolation', e => violations.push(e.violatedDirective + ' ' + e.blockedURI));
+      setTimeout('window.evalRan = true', 0);
+    """)
+    time.sleep(0.5)
+    assert driver.execute_script("return window.evalRan") is None, "string eval ran despite the CSP"
+
+    driver.set_script_timeout(180)
+    text = driver.execute_async_script("""
+      const done = arguments[arguments.length - 1];
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+      s.onerror = () => done('Tesseract did not load');
+      s.onload = async () => {
+        try {
+          const worker = await Tesseract.createWorker('eng', 1, {
+            workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+            corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
+            langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+          });
+          const canvas = document.createElement('canvas'); canvas.width = 420; canvas.height = 90;
+          const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 420, 90);
+          ctx.fillStyle = '#000'; ctx.font = '48px serif'; ctx.fillText('Scanned text', 20, 62);
+          const { data } = await worker.recognize(canvas);
+          await worker.terminate();
+          done(data.text.trim());
+        } catch (e) { done('OCR failed: ' + e); }
+      };
+      document.head.appendChild(s);
+    """)
+    assert "Scanned text" in text, text
+
+
+def check_notes(driver, calls):
+    state = driver.execute_script("return JSON.parse(localStorage.getItem('srw_state_v1') || 'null')")
+    assert state["settings"]["enableWeb"] is False, "web search should start off"
+    drag(driver, wide_line(driver, 2))
+    release(driver)
+    wait_for(driver, "return !document.getElementById('selPop').classList.contains('hidden')", 5)
+    driver.find_element(By.ID, "spNote").click()
+    time.sleep(0.5)
+    words, width, room = placeholder_fits(driver)
+    assert words == "Write a note, or @ai to ask…" and width <= room, (words, width, room)
+    for text in ("Why is the [CLS] token used?", "email bob@ai-lab.org about this"):
+        send_note(driver, text)
+    assert not calls, calls
+    send_note(driver, "@ai why mask 15% of tokens?")
+    # The stub answer contains math, so the app loads MathJax from its CDN under the CSP.
+    wait_for(driver, "return document.querySelector('#notesList mjx-container svg')", 60)
+    assert calls[0]["maxTokens"] == 220 and 'why mask 15% of tokens?' in calls[0]["user"], calls[0]
+    answer = calls[1]
+    tools = [t["function"]["name"] for t in answer.get("tools", [])]
+    assert "web_search" not in tools and not answer.get("web"), answer
+
+
+def check_selection(driver):
+    pdf = paper()
+    driver.execute_script("""
+      const bytes = Uint8Array.from(atob(arguments[0]), c => c.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], arguments[1], { type: 'application/pdf' }));
+      const input = document.getElementById('fileInput');
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    """, base64.b64encode(pdf["buffer"]).decode(), pdf["name"])
+    layer = '#contPages .pg[data-page="1"] .textLayer'
+    wait_for(driver, f"return document.querySelector('{layer}')?.textContent.includes('June 2022.')")
+    left, right, mid, bottom = driver.execute_script(f"""
+      const span = [...document.querySelectorAll('{layer} span')].find(s => s.textContent === 'June 2022.');
+      span.scrollIntoView({{ block: 'center' }});
+      const r = span.getBoundingClientRect();
+      return [r.left, r.right, r.top + r.height / 2, r.bottom];
+    """)
+    # Past the end of the line and just below it: the selection must stay on "June 2022.".
+    drag(driver, [(round(left + 1), round(mid)), (round(right + 24), round(mid)), (round(right + 24), round(bottom + 1))])
+    time.sleep(0.3)
+    held = " ".join(driver.execute_script("return getSelection().toString()").split())
+    release(driver)
+    assert held == "June 2022.", held
+    wait_for(driver, "return !document.getElementById('selPop').classList.contains('hidden')", 5)
+    driver.find_element(By.ID, "spHi").click()
+    wait_for(driver, "return document.querySelectorAll('#notesList .card').length === 1", 5)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--browser", choices=["safari", "chrome"], default="safari")
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--screenshot", type=Path, help="Save a screenshot of the reader after the checks")
+    args = parser.parse_args()
+    url, calls = serve(args.root.resolve())
+    if args.browser == "safari":
+        driver = webdriver.Safari()
+    else:
+        options = webdriver.ChromeOptions()
+        options.add_argument("--headless=new")
+        driver = webdriver.Chrome(options=options)
+    try:
+        driver.set_window_size(1400, 900)
+        driver.get(url + "/app")
+        wait_for(driver, "return document.querySelector('.textLayer span')")
+        print(f"{args.browser} {driver.capabilities.get('browserVersion')}", flush=True)
+        check_page_policy(driver, url)
+        print("Page policy: CSP served and enforced, PDF rendered, OCR loaded from its CDN", flush=True)
+        check_notes(driver, calls)
+        print("Notes: plain notes sent nothing, @ai sent without web search, MathJax typeset the answer, placeholder fits", flush=True)
+        if args.screenshot:
+            driver.save_screenshot(str(args.screenshot))
+        check_selection(driver)
+        print("Selection: a drag past the line end stayed on its line and became a highlight", flush=True)
+        violations = [v for v in driver.execute_script("return window.violations") if not v.startswith("script-src eval")]
+        assert not violations, violations
+        print("No CSP violations other than the deliberate eval probe", flush=True)
+    finally:
+        driver.quit()
+
+
+if __name__ == "__main__":
+    main()
