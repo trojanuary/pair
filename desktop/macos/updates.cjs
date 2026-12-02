@@ -22,7 +22,13 @@ async function latestBuild(fetch, installed, arch) {
           (run.run_number === installed.number && run.run_attempt <= installed.attempt))) return { current: true };
       const { artifacts } = await get('/runs/' + run.id + '/artifacts');
       const zip = artifacts.find(a => a.name === 'PairedX-mac-' + arch && !a.expired && positive(a.id));
-      if (zip) return { number: run.run_number, url: 'https://github.com/' + repo + '/actions/runs/' + run.id + '/artifacts/' + zip.id };
+      if (!zip) continue;
+      if (run.run_number === installed?.number) {
+        // Rerunning just the verification job advances the attempt but keeps the original ZIP.
+        const nextAttempt = await get('/runs/' + run.id + '/attempts/' + (installed.attempt + 1));
+        if (Date.parse(zip.created_at) < Date.parse(nextAttempt.run_started_at)) return { current: true };
+      }
+      return { number: run.run_number, url: 'https://github.com/' + repo + '/actions/runs/' + run.id + '/artifacts/' + zip.id };
     }
     if (workflow_runs.length < 100) return {};
   }
