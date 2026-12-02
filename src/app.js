@@ -902,13 +902,17 @@ function positionSelPop() {
   // On a phone the popover is pinned to the bottom by CSS — iOS's own edit menu owns the space
   // beside the selection. Drop any inline coordinates a wider layout left behind.
   if (drawerMQ.matches) { pop.style.left = ''; pop.style.top = ''; return; }
-  const rects = sel.getRangeAt(0).getClientRects(); const last = rects[rects.length - 1]; if (!last) return;
+  const range = sel.getRangeAt(0);
+  const backwards = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
+  const end = range.cloneRange(); end.collapse(backwards);
+  const rect = end.getClientRects()[0] || [...range.getClientRects()].at(backwards ? 0 : -1);
+  if (!rect) return;
   const pw = pop.offsetWidth || 220, ph = pop.offsetHeight || 40;
-  pop.style.left = clamp(last.left + last.width / 2 - pw / 2, 8, window.innerWidth - pw - 8) + 'px';
+  pop.style.left = clamp(rect.left + rect.width / 2 - pw / 2, 8, window.innerWidth - pw - 8) + 'px';
   // Below the selection, or above it when the bottom of the screen is too close — on a phone the
   // selection is often near the bottom, and a popover placed off-screen reads as "Ask AI is broken".
-  const below = last.bottom + 8;
-  pop.style.top = (below + ph <= window.innerHeight - 8 ? below : Math.max(8, last.top - ph - 8)) + 'px';
+  const below = rect.bottom + 8;
+  pop.style.top = (below + ph <= window.innerHeight - 8 ? below : Math.max(8, rect.top - ph - 8)) + 'px';
 }
 
 /* ---------- create annotations ---------- */

@@ -9,6 +9,7 @@ import { _electron as electron } from 'playwright-core';
 import documents from '../documents.cjs';
 import updates from '../updates.cjs';
 import { review, setKey, externalReview } from './review.mjs';
+import { checkTextDragging } from './selection.mjs';
 import { PDFDocument } from 'pdf-lib';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
@@ -239,7 +240,8 @@ async function checkPublishedUpdate(app) {
   }
 }
 
-if (!['write', 'read', 'both', 'review', 'external', 'updates'].includes(phase)) throw new Error('Unknown app test phase');
+if (!['write', 'read', 'both', 'review', 'external', 'updates', 'selection'].includes(phase)) throw new Error('Unknown app test phase');
+if (['write', 'both', 'selection'].includes(phase)) await launch((app, page) => checkTextDragging(app, page, fixture, openFile));
 if (phase === 'write' || phase === 'both') await launch(write);
 if (phase === 'read' || phase === 'both') await launch(read);
 if (phase === 'review') await launch((app, page) => review(app, page, { fixture, original, openFile }));
