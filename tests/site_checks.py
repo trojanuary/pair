@@ -13,6 +13,8 @@ import argparse
 import base64
 import json
 import re
+import subprocess
+import sys
 import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -288,6 +290,8 @@ def main():
         print("Notes: plain notes sent nothing, @ai sent without web search, MathJax typeset the answer, placeholder fits", flush=True)
         if args.screenshot:
             driver.save_screenshot(str(args.screenshot))
+            if sys.platform == "darwin":  # the real screen, to compare with the driver's own capture
+                subprocess.run(["screencapture", "-x", str(args.screenshot.with_name(args.screenshot.stem + "-screen.png"))], check=False)
         check_find(driver)
         offsets.append(("find", page_offset(driver)))
         print("Find: matches highlighted", flush=True)

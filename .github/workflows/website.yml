@@ -52,5 +52,5 @@ jobs:
         if: always()
         with:
           name: Safari-screenshot
-          path: safari.png
+          path: safari*.png
           if-no-files-found: ignore
