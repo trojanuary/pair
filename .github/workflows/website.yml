@@ -47,10 +47,4 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install selenium==4.54.0 playwright==1.62.0 reportlab==4.4.9
       - run: sudo safaridriver --enable
-      - run: python tests/site_checks.py --browser safari --screenshot safari.png
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Safari-screenshot
-          path: safari*.png
-          if-no-files-found: ignore
+      - run: python tests/site_checks.py --browser safari

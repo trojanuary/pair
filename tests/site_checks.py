@@ -13,8 +13,6 @@ import argparse
 import base64
 import json
 import re
-import subprocess
-import sys
 import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -127,12 +125,6 @@ def page_offset(driver):
       return [Math.round(s.scrollTop), Math.round(v ? v.offsetTop + v.pageTop : 0), s.scrollHeight, innerHeight];
     """)
 
-
-def capture(driver, path):
-    """Save the driver's screenshot and, on a Mac, the real screen next to it."""
-    driver.save_screenshot(str(path))
-    if sys.platform == "darwin":
-        subprocess.run(["screencapture", "-x", str(path.with_name(path.stem + "-screen.png"))], check=False)
 
 
 def send_note(driver, text):
@@ -277,7 +269,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--browser", choices=["safari", "chrome"], default="safari")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--screenshot", type=Path, help="Save a screenshot of the reader after the checks")
     args = parser.parse_args()
     url, calls = serve(args.root.resolve())
     if args.browser == "safari":
@@ -287,12 +278,11 @@ def main():
         options.add_argument("--headless=new")
         driver = webdriver.Chrome(options=options)
     try:
-        driver.set_window_size(1000, 700)  # small enough to fit the screen of a CI Mac (1024x768)
+        # Small enough to fit a CI Mac's 1024x768 screen. Safari there lays out and handles input normally
+        # but does not draw text, so its screenshots come out blank; these checks do not rely on them.
+        driver.set_window_size(1000, 700)
         driver.get(url + "/app")
         wait_for(driver, "return document.querySelector('.textLayer span')")
-        time.sleep(1)
-        if args.screenshot:
-            capture(driver, args.screenshot.with_name(args.screenshot.stem + "-loaded.png"))
         print(f"{args.browser} {driver.capabilities.get('browserVersion')}", flush=True)
         offsets = [("loaded", page_offset(driver))]
         check_page_policy(driver, url)
@@ -301,8 +291,6 @@ def main():
         check_notes(driver, calls)
         offsets.append(("notes", page_offset(driver)))
         print("Notes: plain notes sent nothing, @ai sent without web search, MathJax typeset the answer, placeholder fits", flush=True)
-        if args.screenshot:
-            capture(driver, args.screenshot)
         check_find(driver)
         offsets.append(("find", page_offset(driver)))
         print("Find: matches highlighted", flush=True)
