@@ -11,17 +11,21 @@ async function latestBuild(fetch, installed, arch) {
     if (!response.ok) throw new Error('GitHub returned HTTP ' + response.status + '.');
     return response.json();
   }
-  const { workflow_runs } = await get('/workflows/pairedx-mac.yml/runs?branch=mac-app&event=push&status=success&per_page=10');
-  for (const run of workflow_runs) {
-    if (run.head_repository?.full_name !== repo || run.head_branch !== 'mac-app' || run.event !== 'push' ||
-        !positive(run.id) || !positive(run.run_number)) continue;
-    if (installed && (run.run_number < installed.number ||
-        (run.run_number === installed.number && run.run_attempt <= installed.attempt))) return { current: true };
-    const { artifacts } = await get('/runs/' + run.id + '/artifacts');
-    const zip = artifacts.find(a => a.name === 'PairedX-mac-' + arch && !a.expired && positive(a.id));
-    if (zip) return { number: run.run_number, url: 'https://github.com/' + repo + '/actions/runs/' + run.id + '/artifacts/' + zip.id };
+  // GitHub's filtered workflow index can lag behind completed builds. Read the current
+  // workflow history and select only successful pushes to this repository's Mac branch.
+  for (let page = 1; ; page++) {
+    const { workflow_runs } = await get('/workflows/pairedx-mac.yml/runs?per_page=100&page=' + page);
+    for (const run of workflow_runs) {
+      if (run.conclusion !== 'success' || run.head_repository?.full_name !== repo || run.head_branch !== 'mac-app' ||
+          run.event !== 'push' || !positive(run.id) || !positive(run.run_number)) continue;
+      if (installed && (run.run_number < installed.number ||
+          (run.run_number === installed.number && run.run_attempt <= installed.attempt))) return { current: true };
+      const { artifacts } = await get('/runs/' + run.id + '/artifacts');
+      const zip = artifacts.find(a => a.name === 'PairedX-mac-' + arch && !a.expired && positive(a.id));
+      if (zip) return { number: run.run_number, url: 'https://github.com/' + repo + '/actions/runs/' + run.id + '/artifacts/' + zip.id };
+    }
+    if (workflow_runs.length < 100) return {};
   }
-  return {};
 }
 
 async function checkForUpdates(fetch, installed, arch, dialog, shell) {

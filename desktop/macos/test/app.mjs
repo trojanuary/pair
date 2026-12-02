@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { _electron as electron } from 'playwright-core';
 import documents from '../documents.cjs';
+import updates from '../updates.cjs';
 import { review, setKey, externalReview } from './review.mjs';
 import { PDFDocument } from 'pdf-lib';
 
@@ -231,6 +232,11 @@ async function checkPublishedUpdate(app) {
   }));
   assert.match(message, /PairedX is up to date|PairedX build [0-9]+ is available/);
   console.log('The native update menu reached the public GitHub workflow:', message);
+  for (const arch of ['arm64', 'x64']) {
+    const available = await updates.latestBuild(fetch, { number: 1, attempt: 1 }, arch);
+    assert.ok(available.number > 1 && available.url.startsWith('https://github.com/trojanuary/pair/actions/runs/'));
+    console.log('An older ' + arch + ' installation found published build ' + available.number + '.');
+  }
 }
 
 if (!['write', 'read', 'both', 'review', 'external', 'updates'].includes(phase)) throw new Error('Unknown app test phase');

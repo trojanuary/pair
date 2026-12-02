@@ -35,7 +35,7 @@ test('a key is required before networking and a compatible key is bound to its s
 
 test('update checks distinguish current builds, reruns, expired artifacts and offline errors', async () => {
   const installed = { number: 10, attempt: 1 };
-  const run = { id: 42, run_number: 10, run_attempt: 1, head_repository: { full_name: 'trojanuary/pair' }, event: 'push', head_branch: 'mac-app' };
+  const run = { id: 42, run_number: 10, run_attempt: 1, head_repository: { full_name: 'trojanuary/pair' }, conclusion: 'success', event: 'push', head_branch: 'mac-app' };
   const zip = { id: 456, name: 'PairedX-mac-arm64', expired: false };
   const check = (changes, artifacts) => latestBuild(async url => Response.json(url.includes('/workflows/') ?
     { workflow_runs: [{ ...run, ...changes }] } : { artifacts }), installed, 'arm64');
@@ -43,6 +43,7 @@ test('update checks distinguish current builds, reruns, expired artifacts and of
   assert.deepEqual(await check({ run_number: 8 }, [zip]), { current: true });
   assert.deepEqual(await check({ run_number: 11 }, [{ ...zip, expired: true }]), {});
   assert.deepEqual(await check({ run_number: 11, head_branch: 'other' }, [zip]), {});
+  assert.deepEqual(await check({ run_number: 11, conclusion: 'failure' }, [zip]), {});
   assert.equal((await check({ run_attempt: 2 }, [zip])).url, 'https://github.com/trojanuary/pair/actions/runs/42/artifacts/456');
   await assert.rejects(latestBuild(async () => new Response(null, { status: 503 }), installed, 'arm64'), /503/);
 });

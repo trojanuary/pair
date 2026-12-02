@@ -133,7 +133,7 @@ export async function review(app, page, { fixture, original, openFile }) {
       if (options.body || options.headers.Authorization || options.credentials !== 'omit') throw new Error('Private data in update check');
       urls.push(url);
       if (url.includes('/workflows/')) return Response.json({ workflow_runs: [{ id: 321, run_number: 100000, run_attempt: 1,
-        event: 'push', head_branch: 'mac-app', head_repository: { full_name: 'trojanuary/pair' } }] });
+        conclusion: 'success', event: 'push', head_branch: 'mac-app', head_repository: { full_name: 'trojanuary/pair' } }] });
       return Response.json({ artifacts: [{ name: 'PairedX-mac-' + process.arch, id: 123, expired: false }] });
     };
     dialog.showMessageBox = async () => ({ response: 0 });
