@@ -7,13 +7,13 @@
 | **ID prefix** | ANN |
 | **Scope** | Toolbar tools (Cursor/Select, Highlight, Comment, Screenshot region); the `#selPop` popover (Highlight / Note / ✦ Ask AI); creation of `text`, `free_comment`, `screenshot` and `doc` annotations; the capture mask + capture bar + cancel path; normalised `rects` anchoring with `prefix`/`suffix`/`section` context; `.hl-rect` overlays; numbered `.pin` markers; the SVG connector to the notes panel; note renumbering by reading order. |
 | **Primary code** | `src/app.js:804-1229`, `src/app.js:3097-3122` (tool wiring + `placeComment`), `src/app.js:3127-3150` (selection listeners), `app.html:60-65,78-83,119-125`, `src/styles.css:101-158,579-592` |
-| **Checks** | 128 |
+| **Checks** | 129 |
 
 **Standing pre-conditions** (assume for every check unless overridden): a desktop Chromium browser at a window width > 820 px, the app served from the site root (`/app.html`), the bundled sample document **"BERT — Devlin et al. 2019 (NAACL).pdf"** open with its 12 seeded notes, both side panels expanded, single-page mode unless the check says continuous. "Fresh profile" means `localStorage` key `srw_state_v1` cleared and the page reloaded.
 
 ## Contents
 - [1. Toolbar & tool switching](#1-toolbar--tool-switching) - 14 checks
-- [2. Text-selection popover](#2-text-selection-popover) - 16 checks
+- [2. Text-selection popover](#2-text-selection-popover) - 17 checks
 - [3. Creating highlights](#3-creating-highlights) - 11 checks
 - [4. Note & Ask AI from the popover](#4-note--ask-ai-from-the-popover) - 11 checks
 - [5. Comment tool](#5-comment-tool) - 11 checks
@@ -193,14 +193,14 @@
 - **Expect:** Near-black pill (`#0B0F19`), 10 px radius, drop shadow, 5 px padding, 2 px gaps. "Highlight" and "Note" are white and semi-bold; **"✦ Ask AI"** is light violet (`#C4B5FD`) and bolder than the other two.
 - **Watch:** The violet on "Ask AI" is the only signal that it is the AI action; losing it makes three identical buttons.
 
-### ANN-018 - Popover is centred under the selection
+### ANN-018 - Popover follows the released end of the selection
 **P1** * Visual * `src/app.js:845 positionSelPop()`
 
 - **Pre:** Window > 820 px.
 - **Steps:**
-  1. Select a short phrase in the middle of the page.
-- **Expect:** The popover is horizontally centred on the **last** rectangle of the selection and sits 8 px below it.
-- **Watch:** It uses `rects[rects.length-1]`, so on a multi-line selection it anchors to the **end** of the selection, not the start - expected, not a bug.
+  1. Select a phrase across two lines in the middle of the page.
+  2. Repeat the drag in the opposite direction.
+- **Expected behavior** — The popover opens 8 px below the caret where the mouse was released. The first drag places it on the second line and the reverse drag places it on the first.
 
 ### ANN-019 - Popover flips above the selection near the bottom edge
 **P1** * Edge * `src/app.js:856-857 positionSelPop()`
@@ -311,6 +311,19 @@
   2. Release at the end of the sentence.
 - **Expect:** **No** highlight is created while the button is still down. Exactly one highlight is created on release, covering the whole sentence.
 - **Watch:** `selectionchange` fires per character. The `held` / `touching` flags gate it. If they regress, the highlight tool commits a partial selection mid-drag and produces a pile of one-word notes.
+
+---
+
+### ANN-129 - Drag past a short line, across a bullet indent, and back
+
+Use a PDF with two wrapped bullet entries above another section heading.
+
+1. In continuous view, start at the first word on a short line. Drag into the white space past its last character and hold still. The selection should end on that line.
+2. Keep the mouse down. Drag left of the next bullet, then back above the starting line. The moving end should follow the nearest line, and the starting character should stay fixed.
+3. Release, choose **Highlight**, and switch to single-page view. Use the highlighter for a second drag that starts in the indent. Pausing mid-drag should create zero notes and releasing should create one.
+4. Reload and check both quoted passages and the positions of the highlights. On a touch device, use the native selection handles and the mobile Highlight button.
+
+The automated regression generates its own PDF and runs locally. With Python Playwright, its browsers, and ReportLab installed, run `python tests/pdf_selection.py`.
 
 ---
 
@@ -1206,6 +1219,7 @@
 | `setTool()` src/app.js:906 | ANN-001, ANN-002, ANN-003, ANN-004, ANN-005, ANN-006, ANN-007, ANN-054, ANN-065, ANN-066, ANN-071, ANN-081 |
 | `onTextSelect()` src/app.js:813 | ANN-015, ANN-021, ANN-022, ANN-023, ANN-024, ANN-026, ANN-027, ANN-028, ANN-030, ANN-032, ANN-037, ANN-041, ANN-049, ANN-092 |
 | `positionSelPop()` src/app.js:845 | ANN-018, ANN-019, ANN-020, ANN-025, ANN-029 |
+| Mouse drag hit testing and release, `wireTextDragging()` | ANN-018, ANN-028, ANN-030, ANN-129 |
 | `newAnnotation()` src/app.js:861 | ANN-039, ANN-042, ANN-053, ANN-079, ANN-099 |
 | `highlightSelection()` src/app.js:871 | ANN-031, ANN-032, ANN-033, ANN-036, ANN-050 |
 | `createFromSelection()` src/app.js:884 | ANN-042, ANN-043, ANN-044, ANN-045, ANN-046, ANN-050, ANN-051, ANN-052 |
