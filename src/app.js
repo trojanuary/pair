@@ -2288,7 +2288,7 @@ function annCard(a) {
   }
   // Inline thread composer — reply / ask a follow-up right inside the note (no detached bottom bar).
   const compose = `<div class="thread-compose">
-    <div class="men-box"><div class="men-hl" aria-hidden="true"></div><textarea class="tc-input men-input" rows="1" placeholder="${askNextId !== a.id ? 'Write a note, or type @ai to ask…' : a.source_type === 'screenshot' ? 'Ask AI about this figure…' : 'Ask AI about this selection…'}"></textarea></div>
+    <div class="men-box"><div class="men-hl" aria-hidden="true"></div><textarea class="tc-input men-input" rows="1" placeholder="${askNextId !== a.id ? 'Write a note, or @ai to ask…' : a.source_type === 'screenshot' ? 'Ask AI about this figure…' : 'Ask AI about this selection…'}"></textarea></div>
     <button class="tc-send" title="Send"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button>
   </div>`;
   const wrap = el(`<div class="card sel k-${cardKind(a)} ${a.resolved ? 'isres' : ''}" data-ann="${a.id}">

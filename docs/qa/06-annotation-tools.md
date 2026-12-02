@@ -476,7 +476,7 @@ The automated regression generates its own PDF and runs locally. With Python Pla
 - **Steps:**
   1. Select a sentence, click **"Note"**.
   2. Type `this bit` and press Enter.
-- **Expect:** The comment is saved to the card and **nothing else happens** - no "Thinking" bubble, no AI reply, no error, and no `/api/ai` request. The composer placeholder reads **"Write a note, or type @ai to ask…"** (after ✦ Ask AI it reads **"Ask AI about this selection…"**).
+- **Expect:** The comment is saved to the card and **nothing else happens** - no "Thinking" bubble, no AI reply, no error, and no `/api/ai` request. The composer placeholder reads **"Write a note, or @ai to ask…"** (after ✦ Ask AI it reads **"Ask AI about this selection…"**).
 - **Watch:** Run ANN-045 and ANN-046 back to back: the *only* difference is which popover button was used. If both behave identically, `askNextId` is broken in one direction or the other.
 
 ### ANN-047 - Card header/location line for a linked-text note
