@@ -139,6 +139,12 @@ def check_mouse(page, url):
     assert quote == "Annual meeting, January 2017.", quote
     page.mouse.up()
     expect(cards).to_have_count(2)
+    notice = page.locator("#toasts .toast").filter(has_text="Highlighted").last
+    expect(notice).to_be_visible()
+    assert notice.evaluate("""el => {
+      const b = el.getBoundingClientRect();
+      return !document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('#toasts');
+    }"""), "A status notification intercepted the next drag"
     page.wait_for_function("""() => {
       const s = JSON.parse(localStorage.getItem('srw_state_v1'));
       return s.annotations.filter(a => a.doc === s.ui.activeDoc).length === 2;
