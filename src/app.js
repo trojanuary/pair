@@ -381,26 +381,27 @@ async function importSharedHTML(f) {
   const sha = inPdf?.documentId || bundle.sha || await sha256Hex(bytes);
   const name = bundle.name || (f.name || 'Shared paper').replace(/\.annotated\.html?$/i, '').replace(/\.html?$/i, '') + '.pdf';
   // Content-address dedupe: same paper already in the library → reuse it and merge, else add it.
-  // If its PDF differs (say, pages were added), the shared PDF replaces it. Where the Mac app keeps
-  // the paper in a file, the shared paper opens as a separate copy instead, so its notes keep their pages.
+  // If its PDF differs (say, pages were added), the shared PDF replaces it and the notes merge.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
   const differs = Boolean(dup) && !sameBytes(await loadDocBytes(dup.id), bytes);
-  const separate = differs && Boolean(dup.fileToken);
-  const id = dup && !separate ? dup.id : uid('doc');
-  if (!dup || differs) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); }
-  if (!dup || separate) {
-    const copyName = separate ? name.replace(/(\.pdf)?$/i, ' (shared copy).pdf') : name;
-    state.docs.push({ id, name: copyName, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: inPdf !== undefined });
+  if (differs && dup.fileToken) {
+    // The Mac app keeps this paper in a file. Ask first; the file stays as it is, and Save asks where
+    // to keep the shared version.
+    const use = await confirmDialog('“' + f.name + '” has a different version of “' + dup.name + '”. Open the shared version instead? “'
+      + dup.name + '” stays as it is on your Mac, and Save asks where to keep the shared version.', { okLabel: 'Open shared version' });
+    if (!use) return;
+    delete dup.fileToken; delete dup.diskRevision;
   }
+  const id = dup ? dup.id : uid('doc');
+  if (!dup || differs) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); }
+  if (!dup) state.docs.push({ id, name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: inPdf !== undefined });
   state.ui.libView = 'home'; save();
-  await switchDoc(id, differs && !separate);
+  await switchDoc(id, differs);
   let n = 0;
   if (bundle.notes && Array.isArray(bundle.notes.annotations)) n = applyNotesJSON(bundle.notes, id, { merge: true });
   if (inPdf) n += applyNotesJSON({ annotations: inPdf.annotations }, id, { merge: true });
   updateStorage();
-  const doc = state.docs.find(d => d.id === id);
-  toast('Opened ' + doc.name + (n ? ' — ' + n + ' note' + (n === 1 ? '' : 's') + ' loaded. Keep annotating.' : '.')
-    + (separate ? ' Its PDF differs from the one saved on this Mac, so it opened as a separate copy.' : ''));
+  toast('Opened ' + name + (n ? ' — ' + n + ' note' + (n === 1 ? '' : 's') + ' loaded. Keep annotating.' : '.'));
 }
 // Merge a parsed notes object into the library document it belongs to.
 async function attachNotesFile(obj, fileName, preferIds) {

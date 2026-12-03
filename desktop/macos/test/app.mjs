@@ -287,7 +287,7 @@ async function webNotes(app, page) {
 }
 
 // A shared .html of a later version of a paper this Mac keeps in a file: a page was added, with a note
-// on it. It opens as a separate copy with its own pages, and saves to a new file.
+// on it. The app asks before using it; the kept file stays as it is, and Save asks where to put it.
 async function revisedHTML(app, page) {
   const kept = path.join(fixture, 'Kept on this Mac.pdf'), revised = path.join(fixture, 'Revised paper.html');
   await fs.copyFile(original, kept);
@@ -306,10 +306,17 @@ async function revisedHTML(app, page) {
   await trashSample(page);
   await chooseFiles(app, [kept]);
   await page.waitForFunction(() => document.querySelectorAll('#notesList .card').length === 2);
-  await chooseFiles(app, [revised]);
-  await page.locator('#toasts .toast').filter({ hasText: 'opened as a separate copy' }).waitFor();
+  const answer = async button => {
+    await chooseFiles(app, [revised]);
+    await page.locator('.confirm-msg').filter({ hasText: 'has a different version of' }).waitFor();
+    await page.locator('.confirm-box [data-cd="' + button + '"]').click();
+  };
+  await answer(0);   // Cancel changes nothing
+  assert.equal(await page.locator('#pageTotal').innerText(), '/ 16');
+  assert.equal(await page.locator('#notesList .card').count(), 2);
+  await answer(1);
   await page.waitForFunction(() => document.getElementById('pageTotal').textContent === '/ 17');
-  assert.equal(await page.locator('#notesList .card').count(), 3);
+  await page.waitForFunction(() => document.querySelectorAll('#notesList .card').length === 3);
   const copy = path.join(fixture, 'Shared copy.pdf');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, copy);
   await page.locator('#btnSavePdf').dispatchEvent('click');
@@ -318,6 +325,12 @@ async function revisedHTML(app, page) {
   assert.equal(saved.annotations.length, 3);
   assert.equal((await PDFDocument.load(saved.bytes)).getPageCount(), 17);
   assert.equal((await documents.readDocument(await fs.readFile(kept))).annotations.length, 2);   // the kept file is untouched
+  // Reopening the saved file finds its own library entry, with no question and no second entry.
+  await chooseFiles(app, [copy]);
+  await page.locator('#toasts .toast').filter({ hasText: 'same paper, your notes are here' }).first().waitFor();
+  assert.equal(await page.locator('.confirm-box').count(), 0);
+  assert.equal(await page.locator('#notesList .card').count(), 3);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('srw_state_v1')).docs.filter(d => d.kind === 'user').length), 1);
 }
 
 async function checkPublishedUpdate(app) {
