@@ -24,6 +24,7 @@ from selenium import webdriver
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.support.ui import WebDriverWait
 
 from pdf_selection import paper
@@ -221,7 +222,15 @@ def check_notes(driver, calls):
     assert not calls, calls
     send_note(driver, "@ai why mask 15% of tokens?")
     # The stub answer contains math, so the app loads MathJax from its CDN under the CSP.
-    wait_for(driver, "return document.querySelector('#notesList mjx-container svg')", 60)
+    try:
+        wait_for(driver, "return document.querySelector('#notesList mjx-container svg')", 60)
+    except TimeoutException:
+        seen = driver.execute_script("""
+          const replies = [...document.querySelectorAll('#notesList .reply')].map(r => r.innerText.replace(/\\s+/g, ' ').slice(0, 80));
+          return { replies: replies.slice(-2), mathjax: window.MathJax?.version || (document.getElementById('mathjax-script') ? 'loading' : 'not requested'),
+                   focused: document.activeElement.id || document.activeElement.className, violations: window.violations };
+        """)
+        raise AssertionError(f"No typeset answer after 60 s. AI requests: {len(calls)}. Page: {seen}") from None
     assert calls[0]["maxTokens"] == 220 and 'why mask 15% of tokens?' in calls[0]["user"], calls[0]
     answer = calls[1]
     tools = [t["function"]["name"] for t in answer.get("tools", [])]
