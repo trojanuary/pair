@@ -70,12 +70,31 @@ def open_paper(page, url):
             route.abort()
 
     page.route("**/*", local_only)
+    page.add_init_script("""
+      window.eventLog = [];
+      const log = entry => { eventLog.push(Math.round(performance.now()) + ' ' + entry); if (eventLog.length > 40) eventLog.shift(); };
+      for (const type of ['mousedown', 'mouseup', 'click'])
+        addEventListener(type, e => log(type + ' ' + (e.target.closest?.('[id]')?.id || '') + ':' + e.target.nodeName.toLowerCase()), true);
+      addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
+        const n = document.querySelectorAll('#notesList .card').length;
+        if (n !== window.lastCards) { window.lastCards = n; log('cards ' + n); }
+      }).observe(document.body, { childList: true, subtree: true }));
+    """)
     page.goto(url, wait_until="domcontentloaded")
     layer = page.locator('#contPages .pg[data-page="1"] .textLayer')
     expect(layer).to_contain_text("BERT", timeout=25000)
     page.locator("#fileInput").set_input_files(paper())
     expect(layer).to_contain_text("June 2022.", timeout=15000)
     return layer
+
+
+def expect_notes(page, count):
+    """Like expect(cards).to_have_count, but a failure lists the notes and the recent mouse events."""
+    try:
+        expect(page.locator("#notesList .card")).to_have_count(count)
+    except AssertionError:
+        quotes = [" ".join(t.split())[:80] for t in page.locator("#notesList .card").all_inner_texts()]
+        raise AssertionError(f"expected {count} notes, found {quotes}; events: {page.evaluate('eventLog')}") from None
 
 
 def box(layer, text, index=0):
@@ -123,7 +142,7 @@ def check_mouse(page, url):
     expect(page.locator("#spHi")).to_be_visible()
     assert abs(page.locator("#selPop").bounding_box()["y"] - heading_bottom - 8) < 8
     page.locator("#spHi").click()
-    expect(cards).to_have_count(1)
+    expect_notes(page, 1)
 
     page.locator("#btnContinuous").click()
     layer = page.locator("#pageWrap .textLayer")
@@ -134,7 +153,7 @@ def check_mouse(page, url):
     page.mouse.down()
     move(page, january + 25, january_y)
     page.wait_for_timeout(450)  # Hold through the reader's selectionchange debounce.
-    expect(cards).to_have_count(1)
+    expect_notes(page, 1)
     quote = selected(page)
     assert quote == "Annual meeting, January 2017.", quote
     page.mouse.up()
