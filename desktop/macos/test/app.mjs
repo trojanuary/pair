@@ -39,7 +39,7 @@ async function launch(test) {
     const page = await app.firstWindow();
     page.setDefaultTimeout(20000);
     page.on('pageerror', err => console.error('Reader error:', err.message));
-    await page.waitForFunction(() => document.getElementById('newBtn')?.title.startsWith('Open a PDF'));
+    await page.waitForFunction(() => document.getElementById('btnSaveNotes')?.title === 'Save PDF');
     await page.waitForFunction(() => document.getElementById('pageTotal').textContent === '/ 16');
     try { await test(app, page); }
     catch (error) { await page.screenshot({ path: path.join(fixture, 'failure.png') }).catch(() => {}); throw error; }
@@ -152,19 +152,19 @@ async function checkScrolling(page) {
 }
 
 async function checkHTMLShare(app, page) {
-  assert.equal(await page.locator('#btnShareHtml').count(), 0);
   const file = path.join(fixture, 'Shared paper.html');
   const savedPDF = await fs.readFile(original);
   await app.evaluate(({ Menu, dialog }, destination) => {
+    const fileMenu = Menu.getApplicationMenu().items.find(item => item.label === 'File');
+    if (!fileMenu.submenu.items.some(item => item.label === 'Share as HTML…')) throw new Error('Missing Share as HTML menu item');
     const previous = dialog.showSaveDialog;
     dialog.showSaveDialog = async (_window, options) => {
       dialog.showSaveDialog = previous;
       if (options.defaultPath !== 'BERT.annotated.html') throw new Error('Unexpected HTML export name');
       return { canceled: false, filePath: destination };
     };
-    const fileMenu = Menu.getApplicationMenu().items.find(item => item.label === 'File');
-    fileMenu.submenu.items.find(item => item.label === 'Share as HTML…').click();
   }, file);
+  await page.locator('#btnShareHtml').click();   // the sidebar button the website has too
   await page.locator('#toasts .toast').filter({ hasText: 'Saved Shared paper.html' }).waitFor();
   assert.deepEqual(await fs.readFile(original), savedPDF);
 
@@ -278,7 +278,7 @@ async function webNotes(app, page) {
   await page.locator('#toasts .toast').filter({ hasText: '2 notes attached to “Web paper.pdf”' }).waitFor();
   await page.locator('#notesList .card.k-ai').click();
   await page.getByText(answer, { exact: false }).first().waitFor();
-  await page.locator('#btnSaveNotes').click();
+  await page.locator('#btnSavePdf').click();   // the sidebar button the website has too
   await page.locator('#toasts .toast').filter({ hasText: 'Saved Web paper.pdf' }).waitFor();
   const saved = await documents.readDocument(await fs.readFile(pdf));
   assert.equal(saved.documentId, paper.documentId);

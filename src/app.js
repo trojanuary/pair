@@ -203,8 +203,22 @@ async function loadDocBytes(id) {
   if (doc.kind === 'bundle') return PAIR_BUNDLE ? b64ToBytes(PAIR_BUNDLE.pdfB64) : null;
   if (doc.kind === 'sample') return b64ToBytes(window.SAMPLE_PDF_B64);
   if (!_docBytes[id]) { const v = await idbGet('pdf:' + id); if (v) _docBytes[id] = (v instanceof Uint8Array) ? v : new Uint8Array(v); }
+  if (_docBytes[id] && !desktop && doc.kind === 'user' && !doc.pdfNotesRead) await readOldPdfNotes(doc);
   return _docBytes[id] ? _docBytes[id].slice() : null;   // hand PDF.js a copy so the cache can't be detached
 }
+// The website used to store a PDF saved by the Mac app as it was, without reading the notes inside.
+// Read them once, the first time such a library entry is used, so they show and are saved again.
+async function readOldPdfNotes(doc) {
+  doc.pdfNotesRead = true;
+  const inPdf = await readPdfNotes(_docBytes[doc.id]);
+  if (inPdf) {
+    _docBytes[doc.id] = inPdf.bytes; idbPut('pdf:' + doc.id, inPdf.bytes);
+    doc.sha = inPdf.documentId;
+    applyNotesJSON({ annotations: inPdf.annotations }, doc.id, { merge: true });
+  }
+  save();
+}
+const sameBytes = (a, b) => Boolean(a && b && a.length === b.length && a.every((v, i) => v === b[i]));
 async function switchDoc(id, reload = false) {
   if (id === state.ui.activeDoc && !reload) { renderTree(); return; }
   document.getElementById('notesBanner')?.remove();   // clear a stale "open notes?" banner on switch
@@ -279,8 +293,11 @@ async function openPdfFile(f, nativeFile) {
   // filename or which folder/machine it came from — reopen that entry instead of duplicating, so
   // its notes come with it automatically.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
-  const doc = dup || { id: uid('doc'), name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO() };
-  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision);
+  const doc = dup || { id: uid('doc'), name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: true };
+  // A different file of the same paper (say, pages edited in Preview) replaces the stored PDF. On the
+  // website its notes merge with the library's; the Mac app compares the file's revision instead.
+  const replaced = Boolean(!nativeFile && dup && !sameBytes(await loadDocBytes(dup.id), buf));
+  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision) || replaced;
   if (reload && dup.diskRevision && state.annotations.some(a => docIdOf(a) === doc.id)) {
     const accept = await confirmDialog('The PDF on disk has changed. Reload its saved notes and replace your local draft?', { okLabel: 'Reload PDF', cancelLabel: 'Keep draft' });
     if (!accept) return null;
@@ -358,14 +375,18 @@ async function importSharedHTML(f) {
   const sha = inPdf?.documentId || bundle.sha || await sha256Hex(bytes);
   const name = bundle.name || (f.name || 'Shared paper').replace(/\.annotated\.html?$/i, '').replace(/\.html?$/i, '') + '.pdf';
   // Content-address dedupe: same paper already in the library → reuse it and merge, else add it.
-  let id, dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
-  if (dup) { id = dup.id; if (!_docBytes[id]) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); } }
-  else {
+  // A different copy of the same paper replaces the stored PDF, unless the Mac app keeps it in a file.
+  let id, reload = false, dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
+  if (dup) {
+    id = dup.id;
+    reload = !dup.fileToken && !sameBytes(await loadDocBytes(id), bytes);
+    if (reload) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); }
+  } else {
     id = uid('doc'); _docBytes[id] = bytes; idbPut('pdf:' + id, bytes);
-    state.docs.push({ id, name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO() });
+    state.docs.push({ id, name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: true });
   }
   state.ui.libView = 'home'; save();
-  await switchDoc(id);
+  await switchDoc(id, reload);
   let n = 0;
   if (bundle.notes && Array.isArray(bundle.notes.annotations)) n = applyNotesJSON(bundle.notes, id, { merge: true });
   if (inPdf) n += applyNotesJSON({ annotations: inPdf.annotations }, id, { merge: true });
@@ -3070,12 +3091,8 @@ async function savePdfWithNotes(docId = state.ui.activeDoc) {
   const bytes = doc && await loadDocBytes(docId);
   if (!bytes) { toast('Open the PDF again before saving it.', 'err'); return; }
   try {
-    const notes = await pdfNotes();
-    // Library copies made before the website read Mac notes may still hold them; start from the bare paper.
-    const stored = await notes.readDocument(bytes);
-    const documentId = stored.annotations ? stored.documentId : doc.sha || stored.documentId;
     const { annotations } = await notesJSONForExport(docId);
-    const pdf = await notes.writeDocument(stored.bytes, documentId, annotations);
+    const pdf = await (await pdfNotes()).writeDocument(bytes, doc.sha || await sha256Hex(bytes), annotations);
     const name = /\.pdf$/i.test(doc.name) ? doc.name : doc.name + '.pdf';
     const done = 'with ' + annotations.length + ' note' + (annotations.length === 1 ? '' : 's') + ' inside.';
     const r = await saveAsFile(name, pdf, { desc: 'PDF document', map: { 'application/pdf': ['.pdf'] } });

@@ -1374,7 +1374,7 @@ The website saves the PDF with its notes inside, in the format PairedX for Mac u
 **P1** * Visual * `app.html #btnSavePdf`
 
 - **Steps:** Look at the sidebar, then hover the button.
-- **Expect:** **"Save PDF with notes"** with a PDF icon, directly under **"Open PDF or bundle"** and above **"Share as HTML"**, in the same `.side-btn` style. Tooltip: "Save the PDF with your notes inside. It opens with its notes here and in PairedX for Mac." The button is absent in the read-only viewer and in the Mac app, where **File → Save** does this.
+- **Expect:** **"Save PDF with notes"** with a PDF icon, directly under **"Open PDF or bundle"** and above **"Share as HTML"**, in the same `.side-btn` style. Tooltip: "Save the PDF with your notes inside. It opens with its notes here and in PairedX for Mac." The button is absent in the read-only viewer. The Mac app shows the same three sidebar buttons; there **Save PDF with notes** does what **File → Save** does.
 
 ### SHARE-132 - Saving writes every note into the PDF
 **P0** * Functional * `savePdfWithNotes()`
