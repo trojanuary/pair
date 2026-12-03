@@ -2505,7 +2505,7 @@ function commentHTML(t) {
 }
 // MathJax (tex-svg -> self-contained SVG, no font files) loads on demand, only when an
 // answer actually contains math, so users who never see math never pay for the download.
-let _mjTypesetT = null;
+let _mjTypesetT = null, _mjFailures = 0;
 function ensureMathJax() {
   if (window.MathJax || window.__mjLoading) return;
   window.__mjLoading = true;
@@ -2520,8 +2520,11 @@ function ensureMathJax() {
   if (embedded) s.textContent = embedded.textContent;
   else s.src = desktop ? '/offline/mathjax/tex-svg.js' : 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js';
   s.async = true; s.id = 'mathjax-script';
-  // A failed download (e.g. a network blip) is tried again at the next redraw.
-  s.onerror = () => { s.remove(); delete window.MathJax; window.__mjLoading = false; };
+  // A failed download (e.g. a network blip) is tried again twice on its own, then at the next redraw.
+  s.onerror = () => {
+    s.remove(); delete window.MathJax; window.__mjLoading = false;
+    if (++_mjFailures <= 2) setTimeout(scheduleTypeset, 2000 * _mjFailures);
+  };
   document.head.appendChild(s);
 }
 function mathRoots() {

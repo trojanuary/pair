@@ -61,6 +61,7 @@ STORED = """async () => {
 
 # Stores a PDF the way the previous website version did: the file as it was, without reading its notes.
 OLD_LIBRARY = """async pdf => {
+  while (!localStorage.getItem('srw_state_v1')) await new Promise(resolve => setTimeout(resolve, 100));   // the first save
   const bytes = Uint8Array.from(atob(pdf), c => c.charCodeAt(0));
   const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
   const db = await new Promise(resolve => { const r = indexedDB.open('srw_assets', 1); r.onsuccess = () => resolve(r.result); });
