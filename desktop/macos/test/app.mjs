@@ -321,7 +321,7 @@ async function revisedHTML(app, page) {
   await app.evaluate(({ dialog }) => { dialog.showSaveDialog = async () => ({ canceled: true }); });
   await page.locator('#btnSavePdf').dispatchEvent('click');
   await chooseFiles(app, [kept]);
-  await page.locator('.confirm-msg').filter({ hasText: 'has a different number of pages' }).waitFor();
+  await page.locator('.confirm-msg').filter({ hasText: 'is a different version of' }).waitFor();
   await page.locator('.confirm-box [data-cd="0"]').click();
   assert.equal(await page.locator('#pageTotal').innerText(), '/ 17');
   assert.equal(await page.locator('#notesList .card').count(), 3);

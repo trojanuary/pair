@@ -223,12 +223,41 @@ async function readOldPdfNotes(doc) {
     save();
   } finally { delete oldNotesReads[doc.id]; }
 }
-async function pageCount(bytes) {
-  setupWorker();
-  const pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-  try { return pdf.numPages; } finally { pdf.destroy(); }
-}
 const sameBytes = (a, b) => Boolean(a && b && a.length === b.length && a.every((v, i) => v === b[i]));
+// Whether two PDFs of a paper show the same pages, in the same order. Their bytes can still differ: say,
+// one holds the Mac app's notes. If they can't be compared, they count as different.
+async function samePages(a, b) {
+  if (sameBytes(a, b)) return true;
+  try {
+    const [x, y] = await Promise.all([pageFingerprints(a), pageFingerprints(b)]);
+    return x.length === y.length && x.every((page, i) => page === y[i]);
+  } catch (e) { return false; }
+}
+// Each page as drawn: its size, rotation, and the bytes of its content and of the images and forms it
+// uses. Saving notes leaves these alone (pdf-lib only adds a "q" stream before the content and a "Q"
+// stream after it); adding, removing or moving pages changes them.
+async function pageFingerprints(bytes) {
+  await pdfNotes();   // loads pdf-lib
+  const { PDFDocument, PDFName, PDFDict, PDFArray, PDFStream, PDFRawStream, decodePDFRawStream } = window.PDFLib;
+  const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+  const wrapper = stream => stream.getContents().length < 64 && /^\s*[qQ]\s*$/.test(String.fromCharCode(
+    ...(stream instanceof PDFRawStream ? decodePDFRawStream(stream).decode() : stream.getContents())));
+  const streams = (obj, out) => {   // the stream bytes behind an object: one stream, or an array of them
+    obj = obj && pdf.context.lookup(obj);
+    if (obj instanceof PDFStream && !wrapper(obj)) out.push(obj.getContents());
+    else if (obj instanceof PDFArray) obj.asArray().forEach(item => streams(item, out));
+    return out;
+  };
+  return Promise.all(pdf.getPages().map(async page => {
+    const parts = streams(page.node.Contents(), []);
+    const xobjects = page.node.Resources()?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+    for (const item of xobjects ? xobjects.values() : []) streams(item, parts);
+    const all = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+    parts.reduce((at, part) => { all.set(part, at); return at + part.length; }, 0);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', all));
+    return [page.getWidth(), page.getHeight(), page.getRotation().angle, ...hash].join();
+  }));
+}
 async function switchDoc(id, reload = false) {
   if (id === state.ui.activeDoc && !reload) { renderTree(); return; }
   document.getElementById('notesBanner')?.remove();   // clear a stale "open notes?" banner on switch
@@ -305,21 +334,16 @@ async function openPdfFile(f, nativeFile) {
   // its notes come with it automatically.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
   const doc = dup || { id: uid('doc'), name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: inPdf !== undefined };
-  // A different file of the same paper (say, pages edited in Preview) replaces the stored PDF. On the
-  // website its notes merge with the library's; the Mac app compares the file's revision instead.
-  const replaced = Boolean(!nativeFile && dup && !sameBytes(await loadDocBytes(dup.id), buf));
-  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision) || replaced;
+  // Another version of the paper (pages added, removed or moved, say in Preview) replaces the
+  // library's pages and notes together, so every note stays on its page. Same pages: notes merge.
+  const otherVersion = Boolean(dup && dup.kind !== 'sample' && !await samePages(await loadDocBytes(dup.id), buf));
+  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision) || (!nativeFile && otherVersion);
   const hasNotes = dup && state.annotations.some(a => docIdOf(a) === dup.id);
   if (reload && dup.diskRevision && hasNotes) {
     const accept = await confirmDialog('The PDF on disk has changed. Reload its saved notes and replace your local draft?', { okLabel: 'Reload PDF', cancelLabel: 'Keep draft' });
     if (!accept) return null;
-  }
-  // A version with a different number of pages replaces the library's pages and notes together, so no
-  // note points at a page that isn't there. Ask first: the library's notes aren't saved in a file.
-  const otherVersion = Boolean(reload && hasNotes && !dup.diskRevision && dup.kind !== 'sample'
-    && await pageCount(await loadDocBytes(dup.id)) !== await pageCount(buf));
-  if (otherVersion && !await confirmDialog('“' + name + '” has a different number of pages from “' + dup.name + '” in your library. Open it instead? '
-    + 'Its notes replace the ones you have now. To keep those, cancel and choose Save PDF with notes first.', { okLabel: 'Open this file' })) return null;
+  } else if (otherVersion && hasNotes && !await confirmDialog('“' + name + '” is a different version of “' + dup.name + '” in your library: its pages differ. Open it instead? '
+    + 'Its pages and notes replace the ones you have now. To keep those, cancel and choose Save PDF with notes first.', { okLabel: 'Open this file' })) return null;
   if (!dup) state.docs.push(doc);
   // A paper opened from a shared .html and not yet saved to a file keeps its notes; the file's merge in.
   // (The bundled sample's demo notes are still replaced.)
@@ -394,24 +418,26 @@ async function importSharedHTML(f) {
   const sha = inPdf?.documentId || bundle.sha || await sha256Hex(bytes);
   const name = bundle.name || (f.name || 'Shared paper').replace(/\.annotated\.html?$/i, '').replace(/\.html?$/i, '') + '.pdf';
   // Content-address dedupe: same paper already in the library → reuse it and merge, else add it.
-  // If its PDF differs (say, pages were added), the shared PDF replaces it and the notes merge.
+  // If its pages differ (added, removed or moved), the shared version replaces the library's pages and
+  // notes together, after asking when there is something to lose. A file the Mac app keeps the paper
+  // in stays as it is, and Save asks where to keep the shared version.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
-  const differs = Boolean(dup) && !sameBytes(await loadDocBytes(dup.id), bytes);
-  if (differs && dup.fileToken) {
-    // The Mac app keeps this paper in a file. Ask first; the file stays as it is, and Save asks where
-    // to keep the shared version.
-    const use = await confirmDialog('“' + f.name + '” has a different version of “' + dup.name + '”. Open the shared version instead? “'
-      + dup.name + '” stays as it is on your Mac, and Save asks where to keep the shared version.', { okLabel: 'Open shared version' });
-    if (!use) return;
+  const otherVersion = Boolean(dup) && !await samePages(await loadDocBytes(dup.id), bytes);
+  if (otherVersion && (dup.fileToken || state.annotations.some(a => docIdOf(a) === dup.id))) {
+    const keep = dup.fileToken ? ' “' + dup.name + '” stays as it is on your Mac, and Save asks where to keep the shared version.'
+      : ' To keep those, cancel and choose Save PDF with notes first.';
+    if (!await confirmDialog('“' + f.name + '” has a different version of “' + dup.name + '”: its pages differ. Open the shared version instead? '
+      + 'Its pages and notes replace the ones you have now.' + keep, { okLabel: 'Open shared version' })) return;
     delete dup.fileToken; delete dup.diskRevision;
   }
   const id = dup ? dup.id : uid('doc');
-  if (!dup || differs) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); }
+  if (!dup || otherVersion) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); }
   if (!dup) state.docs.push({ id, name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: inPdf !== undefined });
   state.ui.libView = 'home'; save();
-  await switchDoc(id, differs);
+  await switchDoc(id, otherVersion);
   let n = 0;
-  if (bundle.notes && Array.isArray(bundle.notes.annotations)) n = applyNotesJSON(bundle.notes, id, { merge: true });
+  if (bundle.notes && Array.isArray(bundle.notes.annotations)) n = applyNotesJSON(bundle.notes, id, { merge: !otherVersion });
+  else if (otherVersion) applyNotesJSON({ annotations: [] }, id);
   if (inPdf) n += applyNotesJSON({ annotations: inPdf.annotations }, id, { merge: true });
   updateStorage();
   toast('Opened ' + name + (n ? ' — ' + n + ' note' + (n === 1 ? '' : 's') + ' loaded. Keep annotating.' : '.'));
