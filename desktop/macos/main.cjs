@@ -17,6 +17,8 @@ app.on('session-created', created => {
 });
 const url = 'pairedx://reader/index.html';
 const pdfFilter = [{ name: 'PDF document', extensions: ['pdf'] }];
+// The website's shared .annotated.html and .notes.json open here too.
+const openFilter = [{ name: 'PDF, shared paper or notes', extensions: ['pdf', 'html', 'htm', 'json'] }];
 const webRoot = path.join(__dirname, 'web');
 protocol.registerSchemesAsPrivileged([{ scheme: 'pairedx', privileges: {
   standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true,
@@ -49,18 +51,26 @@ function serialize(job) {
 function send(action, value) {
   if (window && !window.isDestroyed()) window.webContents.send('reader-command', action, value);
 }
+const isPdf = filename => /\.pdf$/i.test(filename);
+// Files chosen together reach the reader as one batch, as on the website, so a .notes.json goes with the
+// PDF chosen with it. A PDF opens for saving in place; a shared .html or .notes.json is passed on as it is.
 function openPaths(paths) {
-  for (const filename of paths) {
-    if (!ready) { pendingFiles.push(filename); continue; }
-    serialize(async () => {
-      try { send('open', await files.open(filename)); }
-      catch (error) { send('error', 'Could not open ' + path.basename(filename) + '. ' + error.message); }
-    });
-  }
+  if (!ready) { pendingFiles.push(...paths); return; }
+  serialize(async () => {
+    const batch = [];
+    for (const filename of paths) {
+      try { batch.push(isPdf(filename) ? await files.open(filename) : { name: path.basename(filename), bytes: await fs.readFile(filename) }); }
+      catch (error) {
+        send('error', 'Could not open ' + path.basename(filename) + '. ' + error.message);
+        if (isPdf(filename)) batch.push({ name: path.basename(filename), failed: true });   // its notes file is skipped too
+      }
+    }
+    if (batch.length) send('open-files', batch);
+  });
 }
-async function pickPDF() {
+async function pickFiles() {
   await showWindow();
-  const result = await dialog.showOpenDialog(window, { title: 'Open PDF', properties: ['openFile', 'multiSelections'], filters: pdfFilter });
+  const result = await dialog.showOpenDialog(window, { title: 'Open', properties: ['openFile', 'multiSelections'], filters: openFilter });
   if (!result.canceled) openPaths(result.filePaths);
 }
 
@@ -89,7 +99,8 @@ async function showWindow() {
   await window.loadURL(url);
 }
 
-const isPdfArg = value => !value.startsWith('-') && /\.pdf$/i.test(value);
+const isPdfArg = value => !value.startsWith('-') && isPdf(value);
+const isOpenable = value => !value.startsWith('-') && /\.(pdf|html?|json)$/i.test(value);
 app.on('open-file', (event, filename) => {
   event.preventDefault();
   openPaths([filename]);
@@ -120,8 +131,8 @@ else {
       openPaths(pendingFiles.splice(0));
       if (pendingSettings) { pendingSettings = false; send('settings'); }
     });
-    handle('pick-pdf', pickPDF);
-    handle('drop-pdfs', paths => openPaths(paths.filter(isPdfArg)));
+    handle('pick-files', pickFiles);
+    handle('drop-files', paths => openPaths(paths.filter(isOpenable)));
     handle('save-pdf', payload => serialize(() => files.save(payload, async defaultPath => {
       const result = await dialog.showSaveDialog(window, { title: 'Save PDF As', defaultPath, filters: pdfFilter, properties: ['showOverwriteConfirmation'] });
       return result.canceled ? null : result.filePath;
@@ -147,7 +158,7 @@ else {
         { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
       ] }] : [{ label: 'Help', submenu: [updateItem] }]),
       { label: 'File', submenu: [
-        { label: 'Open PDF…', accelerator: 'CmdOrCtrl+O', click: pickPDF },
+        { label: 'Open…', accelerator: 'CmdOrCtrl+O', click: pickFiles },
         { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
         { label: 'Save As…', accelerator: 'CmdOrCtrl+Shift+S', click: () => send('save-as') },
         { type: 'separator' },

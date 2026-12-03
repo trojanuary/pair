@@ -2,7 +2,6 @@
 (() => {
   const files = window.pairedxFiles;
   if (!files) return;
-  document.getElementById('btnShareHtml')?.remove();
 
   let reader;
   let keyStatus = { openrouter: false, compat: false };
@@ -28,6 +27,11 @@
       reader.didSave();
       reader.toast('Saved ' + result.name);
     }
+  }
+  async function shareHTML() {
+    const doc = reader.current();
+    if (!doc) { reader.toast('Open a PDF to share it.'); return; }
+    await reader.shareHTML(doc.id, files.saveHTML);
   }
   window.PairedXMac = {
     open: files.open, drop: files.drop, requestAI: files.requestAI,
@@ -57,21 +61,20 @@
     start(api) {
       reader = api;
       reader.wireTextDragging(document.getElementById('rdScroll'));
-      const open = document.getElementById('newBtn');
-      open.lastChild.textContent = ' Open PDF';
-      open.title = 'Open PDF';
-      document.getElementById('fileInput').accept = 'application/pdf,.pdf';
+      // The same sidebar as the website, saving through the Mac's own dialogs.
+      const savePdf = document.getElementById('btnSavePdf');
+      savePdf.title = 'Save the PDF with your notes inside (⌘S)';
+      savePdf.onclick = () => run(() => save());
+      document.getElementById('btnShareHtml').onclick = () => run(shareHTML);
       document.getElementById('btnSaveNotes').title = 'Save PDF';
       document.getElementById('btnImportNotes')?.remove();
       files.onCommand((action, value) => run(async () => {
         if (action === 'settings') return reader.openSettings();
         if (action === 'error') return reader.toast(value, 'err');
-        if (action === 'open') return reader.openPdfFile(new File([value.bytes], value.name, { type: 'application/pdf' }), value);
-        if (action === 'share-html') {
-          const doc = reader.current();
-          if (!doc) return reader.toast('Open a PDF to share it.');
-          return reader.shareHTML(doc.id, files.saveHTML);
-        }
+        if (action === 'open-files') return reader.openFiles(value.map(item => item.token || item.failed   // a PDF the app opened, or couldn't
+          ? Object.assign(new File(item.failed ? [] : [item.bytes], item.name, { type: 'application/pdf' }), { native: item.token && item, failed: item.failed })
+          : new File([item.bytes], item.name)));
+        if (action === 'share-html') return shareHTML();
         if (action === 'save' || action === 'save-as') await save(action === 'save-as');
       }));
       return files.ready();

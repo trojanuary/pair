@@ -135,7 +135,7 @@ A green Vercel deploy is **not** proof the change shipped. After merging to `mai
    curl -s https://pairedx.com/src/app.js | grep -c "<a distinctive string from your change>"
    ```
 2. Load `https://pairedx.com/app` — sample paper renders, **no console errors**.
-3. Load `https://pairedx.com/` — landing page renders, "Enter" reaches the app.
+3. Load `https://pairedx.com/` — landing page renders, "Enter the web app" reaches the app.
 4. Confirm `www.pairedx.com` still 307-redirects to the apex.
 
 ## Recording

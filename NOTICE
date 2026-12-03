@@ -39,5 +39,21 @@ Icons (regular weight), MIT licensed:
   Copyright (c) 2023 Phosphor Icons
   https://github.com/phosphor-icons/core
 
-This notice covers only the bundled sample, fonts, and icons. PairedX itself is
-licensed AGPL-3.0-only — see LICENSE.
+Bundled pdf-lib
+===============
+
+vendor/pdf-lib.min.js is the unmodified browser build of pdf-lib 1.17.1. The
+website loads it only to read the notes that PairedX for Mac saves inside a PDF.
+MIT licensed:
+
+  pdf-lib                  — Copyright (c) 2019 Andrew Dillon (https://github.com/Hopding/pdf-lib)
+
+The build includes these libraries:
+
+  pako 1.0.11              — MIT, Copyright (C) 2014-2017 Vitaly Puzrin and Andrei Tuputcyn
+  @pdf-lib/standard-fonts  — MIT, Copyright (c) 2018 Andrew Dillon
+  @pdf-lib/upng            — MIT, Copyright (c) 2017 Photopea
+  tslib 1.14.1             — Copyright (c) Microsoft Corporation (license header kept in the file)
+
+This notice covers only the bundled sample, fonts, icons, and pdf-lib. PairedX
+itself is licensed AGPL-3.0-only — see LICENSE.

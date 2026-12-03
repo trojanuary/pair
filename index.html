@@ -144,11 +144,6 @@ strong{color:var(--ink-strong);font-weight:var(--weight-semibold)}
 .nlinks a:hover{color:var(--ink-strong);text-decoration:none}
 .nav-cta{margin-left:auto;display:flex;gap:10px;align-items:center}
 .nav-cta .px-btn{border-radius:var(--radius-lg)}
-/* icon-only GitHub link — stands in for “Clone from GitHub” on narrow screens.
-   align-self:stretch matches its height to the tallest sibling (Enter) rather
-   than letting padding:0 collapse it to the glyph. */
-.nav-cta .iconly{display:none;padding:0;width:40px;align-self:stretch}
-.nav-cta .iconly .px-i{font-size:20px}
 
 /* -------------------------------- hero --------------------------------- */
 .hero{position:relative;padding:62px 0 8px}
@@ -275,7 +270,9 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
 
 /* ------------------------------ CTA band ------------------------------- */
 .cta{position:relative;padding:0 0 84px}
-.ctapanel{position:relative;overflow:hidden;background:linear-gradient(152deg, color-mix(in oklch, var(--teal-800) 97%, transparent), color-mix(in oklch, var(--teal-800) 87%, transparent));border:1px solid rgba(255,255,255,.16);border-radius:var(--radius-2xl);box-shadow:var(--shadow-xl),inset 0 1px 0 rgba(255,255,255,.26);padding:66px 64px;display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center}
+/* auto, not 1fr: the right column takes the width of its two buttons, so they
+   sit on one row rather than wrapping for want of a few pixels. */
+.ctapanel{position:relative;overflow:hidden;background:linear-gradient(152deg, color-mix(in oklch, var(--teal-800) 97%, transparent), color-mix(in oklch, var(--teal-800) 87%, transparent));border:1px solid rgba(255,255,255,.16);border-radius:var(--radius-2xl);box-shadow:var(--shadow-xl),inset 0 1px 0 rgba(255,255,255,.26);padding:66px 64px;display:grid;grid-template-columns:1fr auto;gap:56px;align-items:center}
 /* Real elements, not pseudo-elements: ::after on this panel belongs to the
    glass rim ([data-glass="dark"]::after). */
 .cta-orb{position:absolute;border-radius:50%;pointer-events:none}
@@ -288,6 +285,8 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
 /* above the panel's ::after glass rim, or the rim washes over them */
 .cta-actions .px-btn{position:relative;z-index:1;border-radius:var(--radius-lg)}
 .cta-actions .px-btn--onDarkGhost{border-color:rgba(255,255,255,.34);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.cta-right .cta-note{position:relative;z-index:1;margin:16px 0 0;font-size:var(--text-sm);line-height:1.55}
+.cta-note a{color:#FCFDFC;text-decoration:underline;text-underline-offset:2px}
 
 /* ------------------------------- footer -------------------------------- */
 .foot{border-top:1px solid var(--border-subtle);padding:30px 0 44px}
@@ -324,7 +323,8 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
   .shot{margin:0 auto}
   .ctapanel{padding:44px 36px;gap:28px}
 }
-@media (max-width:900px){
+/* 960, not 900: below it the links and both nav buttons no longer fit */
+@media (max-width:960px){
   .nlinks{display:none}
 }
 @media (max-width:680px){
@@ -335,10 +335,17 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
   .heroart img{max-width:340px}
   .fgrid,.priv .wrap{grid-template-columns:1fr}
   .split,.split.rev{padding:44px 0}
-  .nav-cta .full{display:none}
-  .nav-cta .iconly{display:inline-flex}
+  /* No room for the Mac download beside “Enter the web app”, and a phone can’t
+     run it; the CTA band still offers it, with the Intel link. */
+  .nav .wrap{gap:16px}
+  .nav-cta .mac-dl{display:none}
   .foot .wrap{gap:16px}
   .flinks{margin-left:0}
+}
+/* The narrowest phones: drop the arrow so "Enter the web app" stays on screen. */
+@media (max-width:360px){
+  .nav-cta .px-btn--primary{padding-inline:12px}
+  .nav-cta .px-btn--primary .px-i{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
@@ -382,9 +389,8 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
       <a href="#privacy">Privacy</a>
     </nav>
     <div class="nav-cta">
-      <a class="px-btn px-btn--secondary px-btn--md full" href="https://github.com/trojanuary/pair" target="_blank" rel="noopener noreferrer"><svg class="px-i" aria-hidden="true"><use href="#i-git-fork"></use></svg>Clone from GitHub</a>
-      <a class="px-btn px-btn--secondary px-btn--md iconly" href="https://github.com/trojanuary/pair" target="_blank" rel="noopener noreferrer" aria-label="Clone from GitHub"><svg class="px-i" aria-hidden="true"><use href="#i-github-logo"></use></svg></a>
-      <a class="px-btn px-btn--primary px-btn--md" href="/app.html">Enter<svg class="px-i" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
+      <a class="px-btn px-btn--secondary px-btn--md mac-dl" href="https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg"><svg class="px-i" aria-hidden="true"><use href="#i-download-simple"></use></svg>Download for macOS</a>
+      <a class="px-btn px-btn--primary px-btn--md" href="/app.html">Enter the web app<svg class="px-i" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
     </div>
   </div>
 </header>
@@ -400,8 +406,9 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
         <p class="lead"><strong>Not another chat‑with‑your‑PDF.</strong> Every note and answer stays pinned to the source, on your machine, and entirely yours.</p>
         <div class="hrows">
           <div class="hrow"><svg class="px-i" aria-hidden="true"><use href="#i-map-pin"></use></svg><p><strong>Pinned to the source</strong> — answers anchor to the exact spot on the page.</p></div>
-          <div class="hrow"><svg class="px-i" aria-hidden="true"><use href="#i-cloud-slash"></use></svg><p><strong>Private by default</strong> — your PDF never leaves your browser.</p></div>
+          <div class="hrow"><svg class="px-i" aria-hidden="true"><use href="#i-cloud-slash"></use></svg><p><strong>Private by default</strong> — your PDF never leaves your device.</p></div>
           <div class="hrow"><svg class="px-i" aria-hidden="true"><use href="#i-sliders-horizontal"></use></svg><p><strong>Yours to control</strong> — your model, your prompts, self‑hostable.</p></div>
+          <div class="hrow"><svg class="px-i" aria-hidden="true"><use href="#i-download-simple"></use></svg><p><strong>Web and macOS versions</strong> — notes travel between them in the PDF.</p></div>
         </div>
       </div>
       <div class="heroart">
@@ -639,9 +646,10 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
         <div class="cta-right">
           <p>Don’t just read — question it, summarize it, and keep what you learn. Every note stays linked to its source.</p>
           <div class="cta-actions">
-            <a class="px-btn px-btn--onDark px-btn--lg" href="/app.html">Enter<svg class="px-i" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
-            <a class="px-btn px-btn--onDarkGhost px-btn--lg" href="https://github.com/trojanuary/pair" target="_blank" rel="noopener noreferrer"><svg class="px-i" aria-hidden="true"><use href="#i-git-fork"></use></svg>Clone from GitHub</a>
+            <a class="px-btn px-btn--onDark px-btn--lg" href="/app.html">Enter the web app<svg class="px-i" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
+            <a class="px-btn px-btn--onDarkGhost px-btn--lg" href="https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg"><svg class="px-i" aria-hidden="true"><use href="#i-download-simple"></use></svg>Download for macOS</a>
           </div>
+          <p class="cta-note">Intel Mac? <a href="https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg">Download the Intel version</a>.<br>First launch: <a href="https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time" target="_blank" rel="noopener noreferrer">allow it in Privacy&nbsp;&amp;&nbsp;Security</a>.</p>
         </div>
       </div>
     </div>

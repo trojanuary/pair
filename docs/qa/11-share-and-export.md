@@ -7,7 +7,7 @@
 | **ID prefix** | SHARE |
 | **Scope** | `#btnShareHtml` → `exportSelfContainedHTML()`; `notesJSONForExport()` re-inlining `"@idb"` assets; the five inlined resources (`app.html`, `styles.css`, `pdf.min.js`, `pdf.worker.b64.js`, `app.js`), the stripped sample scripts and Vercel analytics, `<` bundle escaping and `<\/script` rewriting; `saveAsFile()` (Chromium `showSaveFilePicker`) + download fallback + `maybeShowSaveAsTip()`; the exported file opened offline on every engine; `window.__PAIR_BUNDLE__` → `PAIR_BUNDLE` / `READONLY` → `initBundleState()` + `applyReadOnly()` + `#roBanner`; `importSharedHTML()` via `#fileInput`, `#newBtn` and drag-and-drop; the export → open → re-import → keep-editing round trip; `#btnExportPdf` → `openExport()` / `buildSheet()` / `exState` and the `@media print` packet. |
 | **Primary code** | `src/app.js:42-43`, `src/app.js:196-202`, `src/app.js:255-308`, `src/app.js:2503-2523`, `src/app.js:2540-2601`, `src/app.js:2845-2906`, `src/app.js:3067`, `src/app.js:3283-3353`, `app.html:21-23`, `app.html:128-136`, `src/styles.css:395-451`, `src/styles.css:676-680` |
-| **Checks** | 130 |
+| **Checks** | 135 |
 
 ## Contents
 - [1. The Share as HTML entry point](#1-the-share-as-html-entry-point) - 9 checks
@@ -20,6 +20,7 @@
 - [8. The full round trip](#8-the-full-round-trip) - 6 checks
 - [9. Export to PDF: the export view](#9-export-to-pdf-the-export-view) - 18 checks
 - [10. The printed packet](#10-the-printed-packet) - 9 checks
+- [11. Save PDF with notes](#11-save-pdf-with-notes) - 5 checks
 - [Coverage map](#coverage-map)
 - [Deliberately not covered here](#deliberately-not-covered-here)
 
@@ -52,12 +53,12 @@
 
 ## 1. The Share as HTML entry point
 
-### SHARE-001 - The Share button exists, is labelled, and sits under New
+### SHARE-001 - The Share button exists, is labelled, and sits under Save PDF with notes
 **P0** * Visual * `app.html:23 #btnShareHtml`, `src/styles.css:47-50 .side-btn`
 
 - **Pre:** Clean profile, `/app.html` loaded with the bundled sample.
 - **Steps:**
-  1. Look at the left sidebar, directly below the blue **"Open PDF or bundle"** button.
+  1. Look at the left sidebar, below the blue **"Open PDF or bundle"** button and the **"Save PDF with notes"** button under it.
 - **Expect:** A single full-width outlined button reading exactly **"Share as HTML"**, preceded by a document icon whose body carries the white letters "HTML". It is the muted/secondary `.side-btn` treatment (transparent background, 1px `--line` border, 34px tall, `--muted` text), visually subordinate to the primary New button above it.
 - **Watch:** A sidebar restyle that turns `.side-btn` into a primary button makes Share compete with New; a sidebar reflow that pushes it inside `.sb-scroll` makes it scroll away on short viewports.
 
@@ -1364,6 +1365,42 @@
 - **Watch:** If it is judged an artefact, the fix is one selector in the `@media print` block. Either way the packet's content underneath the strip must still be readable.
 
 ---
+
+## 11. Save PDF with notes
+
+The website saves the PDF with its notes inside, in the format PairedX for Mac uses (`src/pdf-notes.js`, with `vendor/pdf-lib.min.js` loaded on first use). The automated version of these checks is `tests/pdf_notes.py`.
+
+### SHARE-131 - The button sits between Open and Share, with its tooltip
+**P1** * Visual * `app.html #btnSavePdf`
+
+- **Steps:** Look at the sidebar, then hover the button.
+- **Expect:** **"Save PDF with notes"** with a PDF icon, directly under **"Open PDF or bundle"** and above **"Share as HTML"**, in the same `.side-btn` style. Tooltip: "Save the PDF with your notes inside. It opens with its notes here and in PairedX for Mac." The button is absent in the read-only viewer. The Mac app shows the same three sidebar buttons; there **Save PDF with notes** does what **File → Save** does.
+
+### SHARE-132 - Saving writes every note into the PDF
+**P0** * Functional * `savePdfWithNotes()`
+
+- **Pre:** The **Rich notes set** on `paper-a.pdf`.
+- **Steps:** Click **Save PDF with notes**. In Chromium, save in the dialog; elsewhere the file downloads.
+- **Expect:** `paper-a.pdf` is saved and a toast reads "Saved paper-a.pdf with N notes inside." (or "Downloaded …"), where N is the number of notes. Cancelling the dialog saves nothing and shows no toast.
+
+### SHARE-133 - The saved PDF reopens here with its notes
+**P0** * Functional * `readPdfNotes()`
+
+- **Pre:** The PDF from SHARE-132; a **Clean profile**.
+- **Steps:** Open it with **Open PDF or bundle**.
+- **Expect:** "Opened paper-a.pdf with the N notes saved in it." All notes are back, including the screenshot, the math and the generated image. Each highlight is drawn once, not twice. Opening the original `paper-a.pdf` afterwards says "same paper, your notes are here" and adds no second library entry.
+
+### SHARE-134 - The saved PDF opens in PairedX for Mac
+**P0** * Functional * `desktop/macos`
+
+- **Steps:** Open the PDF from SHARE-132 in PairedX for Mac. Add a note and press **⌘S**. Open the result on the website.
+- **Expect:** The Mac app shows all N notes. After saving there, the website opens the file with N + 1 notes.
+
+### SHARE-135 - Other PDF readers show the notes as comments
+**P2** * Functional
+
+- **Steps:** Open the PDF from SHARE-132 in Apple Preview (**View → Highlights and Notes**) or Adobe Acrobat.
+- **Expect:** The highlights and comments are listed with their text. Images and formatting appear only in PairedX.
 
 ## Coverage map
 

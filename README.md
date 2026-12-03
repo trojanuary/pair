@@ -2,9 +2,9 @@
 
 > **Not another chat‑with‑your‑PDF.** An AI reading workspace that stays **pinned to the source**: every highlight, note, screenshot, and answer anchors to the exact spot it came from, so nothing floats free of its evidence. Your PDF never leaves your machine, you bring your own model, and your notes are a portable file you own — open‑source and self‑hostable (AGPL).
 
-**▶ Try the web app: [pairedx.com](https://pairedx.com)** — no signup, no install. Hit **Open app** to load the bundled *BERT* sample paper (Devlin et al., 2019, [CC BY 4.0](https://aclanthology.org/N19-1423/)), or drop in your own PDF. · **[See every feature →](https://pairedx.com/features.html)**
+**▶ Try the web app: [pairedx.com](https://pairedx.com)** — no signup, no install. Choose **Enter the web app** to load the bundled *BERT* sample paper (Devlin et al., 2019, [CC BY 4.0](https://aclanthology.org/N19-1423/)), or drop in your own PDF. · **[See every feature →](https://pairedx.com/features.html)**
 
-**PairedX for Mac** is available for Apple silicon and Intel. Read and annotate offline, and save your notes directly in the PDF. [Mac setup and downloads](#pairedx-for-mac)
+**⬇ Download for macOS: [PairedX for Apple silicon (M-series)](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg)** — read and annotate offline, and save your notes directly in the PDF. On an Intel Mac, download the [Intel version](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg) instead. macOS blocks the first launch until you click **Open Anyway** in **System Settings → Privacy & Security** ([first-launch steps](#pairedx-for-mac)).
 
 <div align="center"><a href="https://pairedx.com/app"><img src="docs/screenshots/pairedx-walkthrough.gif" alt="PairedX walkthrough — highlight a passage, ask the AI, and the answer stays pinned to the source with a connector line" width="740"></a></div>
 
@@ -21,7 +21,7 @@
 
 ## What it is
 
-PairedX is a reading workspace for papers and reports, available in a browser and as a Mac app. Open a PDF, highlight text or capture a figure, and ask an AI about it. The answer stays **linked to that exact passage or region**. The web reader keeps a local library and can export notes as `.notes.json`. The Mac app saves the notes inside the PDF.
+PairedX is a reading workspace for papers and reports, available in a browser and as a Mac app. Open a PDF, highlight text or capture a figure, and ask an AI about it. The answer stays **linked to that exact passage or region**. Both save the notes inside the PDF, so a paper moves between the website and the Mac app with its notes. The web reader also keeps a local library.
 
 - **Source-linked notes** — highlights, comments, screenshots, and AI answers all pin to their location in the document. When you drag through a bullet indent or past a line ending, the selection follows the nearest line of text.
 - **A tool-using AI agent** — for questions it needs more context for, the AI can read other pages, search the whole document, pull the outline, and generate diagrams/images — you can watch every step under *“Show the agent’s work.”*
@@ -69,7 +69,7 @@ Any one of these exists somewhere — having them **together** is the wedge. (We
 
 ## Using the app
 
-**1. Open a document.** The sample paper loads automatically. Choose **New** in the web sidebar or **File → Open PDF…** on Mac to read your own paper.
+**1. Open a document.** The sample paper loads automatically. Choose **New** in the web sidebar or **File → Open…** on Mac to read your own paper.
 
 **2. Pick a tool** (top toolbar):
 
@@ -82,11 +82,11 @@ Any one of these exists somewhere — having them **together** is the wedge. (We
 
 <div align="center"><img src="docs/screenshots/05-ai-answer.framed.png" alt="A source-linked AI answer with rendered LaTeX and a provenance panel" width="410"></div>
 
-**4. Save your notes.** In the web reader, use **Settings → Storage** to choose a notes folder in a supported browser, or export and import notes as JSON. On Mac, choose **File → Save** (⌘S) to write the annotations into your PDF.
+**4. Save your notes.** In the web reader, choose **Save PDF with notes** to keep the paper and its notes in one file. You can also choose a notes folder in **Settings → Storage** in a supported browser, or export and import notes as JSON. On Mac, choose **File → Save** (⌘S) to write the annotations into your PDF.
 
 ## PairedX for Mac
 
-Open the [latest Mac release](https://github.com/trojanuary/pair/releases/latest) and download **PairedX-mac-arm64.zip** for an Apple silicon (M-series) Mac or **PairedX-mac-x64.zip** for Intel. **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the ZIP, then move **PairedX** to **Applications**.
+Download [PairedX for Apple silicon](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg) (M-series Macs) or [for Intel](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg). **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the downloaded file and drag **PairedX** to **Applications**.
 
 **The first time you open it**, macOS blocks it, because the app is not yet signed with an Apple Developer ID. Click **Done**, then open **Apple menu → System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the PairedX message. Enter your Mac password and confirm with **Open Anyway**. You need to do this once for each new download, within about an hour of the first attempt. See [Apple’s guide](https://support.apple.com/102445).
 
@@ -99,6 +99,15 @@ Reading, highlighting, screenshots, English OCR and saving work offline. To use 
 3. For a figure discussion, click the sticky note beside its rectangle. If the PDF was saved by an older Mac build, use **Save As…** in the current app to add the figure sticky to a new copy.
 
 The PDF carries the plain-text comments that other readers can display. Reopen it in PairedX for the captured images and formatted threads. **File → Share as HTML…** creates a read-only browser copy. [Mac guide](desktop/macos/README.md) · [Apple’s Preview guide](https://support.apple.com/guide/preview/add-notes-and-speech-bubbles-to-a-pdf-prvw7450efd7/mac)
+
+### Move notes between the website and the Mac
+
+The PDF carries the notes both ways:
+
+- **Website to Mac:** choose **Save PDF with notes** in the website's sidebar, then open that PDF in the Mac app.
+- **Mac to website:** open the PDF saved by the Mac app on the website. Its notes, figures and threads come with it, even after Preview has edited the file.
+
+The Mac app also opens the website's `.annotated.html`, or a PDF together with its `.notes.json`. PairedX recognises a paper by its content, not its file name, so notes for the same paper are merged: replies from both sides are kept, and a note deleted on one side isn't deleted on the other. If the pages that hold your notes changed (removed, moved or cropped), the app asks before that version's pages and notes replace yours. Use **Share as HTML** to send a read-only copy to someone who doesn't use PairedX.
 
 ## Configure the AI
 
@@ -190,7 +199,7 @@ make_sample_pdf.py    # generates the sample paper
 PairedX is local-first and single-user — there's no account system, no server-side database, and no user data sitting on a server to breach. The three places that handle untrusted input are hardened:
 
 - **The AI proxy can't be turned into an SSRF vector or leak the server key.** The serverless functions in `api/` only call **OpenRouter** or an **allowlist of known OpenAI-compatible providers** (OpenAI, Groq, Together, Mistral, DeepInfra, Fireworks, Perplexity, xAI, DeepSeek, Google Gemini). Unknown providers are rejected, and the "OpenAI-compatible" option is bring-your-own-key — the shared demo key is never paired with a caller-supplied URL — so the proxy can't be pointed at an internal/private host or made to forward the server's key. Outbound calls are HTTPS-only, don't follow redirects, and time out. Self-hosters can allow any endpoint — including a local model — with `ALLOW_PRIVATE_ENDPOINTS=1`.
-- **Shared files are sanitized on import.** A `.notes.json` or a shared `.annotated.html` can come from anyone, so every imported note is validated before it renders: ids are constrained to a safe character set (they end up in HTML attributes and CSS selectors), and images may only be `data:` rasters (PNG/JPEG/WebP/GIF — never SVG) or `https:` URLs — nothing else reaches an `<img src>`. All note text is HTML-escaped at render. Together this stops a malicious shared file from executing script in your browser or reading your saved key.
+- **Shared files are sanitized on import.** A `.notes.json`, a shared `.annotated.html` or a PDF saved by the Mac app can come from anyone, so every imported note is validated before it renders: ids are constrained to a safe character set (they end up in HTML attributes and CSS selectors), and images may only be `data:` rasters (PNG/JPEG/WebP/GIF — never SVG) or `https:` URLs — nothing else reaches an `<img src>`. All note text is HTML-escaped at render. Together this stops a malicious shared file from executing script in your browser or reading your saved key.
 - **A PDF can't run code in the page.** PDF.js renders with `isEvalSupported: false`, which closes the font flaw in PDF.js 3.x ([CVE-2024-4367](https://nvd.nist.gov/vuln/detail/CVE-2024-4367)). As a second layer, `vercel.json` serves the app with a Content-Security-Policy that blocks `eval` and only loads scripts from the site itself plus the MathJax and OCR CDNs. If you host the static files elsewhere, copy that header to your server.
 - **Web API keys** are kept in the browser’s `localStorage` and sent per request as an override. The proxy does not persist keys, and exports omit them.
 

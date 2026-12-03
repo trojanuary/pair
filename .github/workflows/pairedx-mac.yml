@@ -35,7 +35,21 @@ jobs:
       - run: npm run package -- arm64
       - name: Package the same reader for the build Mac
         run: node scripts/package.mjs x64
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Make the DMG installers
+        # A window with PairedX, an arrow to Applications and the first-launch steps (dmg/settings.py).
+        run: |
+          python -m pip install dmgbuild==2.0.0
+          for arch in arm64 x64; do
+            dmgbuild -s dmg/settings.py -D app=dist/PairedX-darwin-$arch/PairedX.app PairedX dist/PairedX-mac-$arch.dmg
+          done
       - run: node test/app.mjs write
+        env:
+          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
+      - name: Open a paper shared from the website, as .annotated.html and as PDF + .notes.json
+        run: node test/app.mjs web
         env:
           PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
       - name: Check AI credential handling, note types and exports
@@ -66,13 +80,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: PairedX-mac-arm64
-          path: desktop/macos/dist/PairedX-mac-arm64.zip
+          path: |
+            desktop/macos/dist/PairedX-mac-arm64.dmg
+            desktop/macos/dist/PairedX-mac-arm64.zip
           compression-level: 0
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: PairedX-mac-x64
-          path: desktop/macos/dist/PairedX-mac-x64.zip
+          path: |
+            desktop/macos/dist/PairedX-mac-x64.dmg
+            desktop/macos/dist/PairedX-mac-x64.zip
           compression-level: 0
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -107,7 +125,14 @@ jobs:
         with:
           name: Annotated-paper
           path: desktop/macos/dist/proof
-      - run: ditto -x -k dist/PairedX-mac-arm64.zip dist
+      - name: Install from the DMG, as the download page says
+        run: |
+          hdiutil attach dist/PairedX-mac-arm64.dmg -mountpoint /Volumes/PairedX
+          test -L /Volumes/PairedX/Applications && test -f /Volumes/PairedX/.background.tiff
+          ditto /Volumes/PairedX/PairedX.app dist/PairedX.app
+          # A picture of the installer window for review. Some runners can't capture the screen.
+          mkdir -p dist/proof && open /Volumes/PairedX && sleep 4 && screencapture -x dist/proof/DMG-window.png || echo "::warning::Could not capture the DMG window"
+          hdiutil detach -force /Volumes/PairedX
       - name: Check that Gatekeeper blocks a downloaded copy, as the Mac guide says
         # The app is signed ad hoc, not with an Apple Developer ID, so macOS refuses the first launch
         # of a downloaded copy until the person allows it in System Settings → Privacy & Security.
@@ -158,9 +183,10 @@ jobs:
         run: |
           # A rerun of the same workflow run replaces the files of its existing release.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" PairedX-mac-arm64.zip PairedX-mac-x64.zip --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" PairedX-mac-*.dmg PairedX-mac-*.zip --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" PairedX-mac-arm64.zip PairedX-mac-x64.zip --repo "$GITHUB_REPOSITORY" \
+            # The ZIPs are for the update check in builds that came before the DMG.
+            gh release create "$TAG" PairedX-mac-*.dmg PairedX-mac-*.zip --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --title "PairedX for Mac, build ${{ github.run_number }}" \
-              --notes "Download PairedX-mac-arm64.zip for an Apple silicon (M-series) Mac or PairedX-mac-x64.zip for an Intel Mac. Open the ZIP and move PairedX to Applications. The app is not signed with an Apple Developer ID yet, so macOS asks you to allow the first launch: see the Mac guide at https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time. Built and tested by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+              --notes "Download PairedX-mac-arm64.dmg for an Apple silicon (M-series) Mac or PairedX-mac-x64.dmg for an Intel Mac. Open it and drag PairedX to Applications. The app is not signed with an Apple Developer ID yet, so macOS asks you to allow the first launch: see the Mac guide at https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time. Built and tested by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           fi

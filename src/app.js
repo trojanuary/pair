@@ -145,10 +145,14 @@ function idbGet(key) {
     } catch (e) { res(null); }
   });
 }
+// A message's image is stored under its note's local ID too: two library copies of a note share message
+// IDs. (rehydrateAssets still finds images stored before: by the message alone, or a screenshot by the
+// own ID of a note that the earlier preview gave a local ID.)
+const imageKey = (a, m) => 'img:' + a.id + ':' + m.id;
 async function rehydrateAssets() {
   for (const a of (state.annotations || [])) {
-    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + a.id);
-    for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet('img:' + m.id);
+    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + a.id) || (a.pid && await idbGet('shot:' + a.pid));
+    for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet(imageKey(a, m)) || await idbGet('img:' + m.id);
   }
 }
 let saveT;
@@ -161,7 +165,7 @@ function save() {
       if (desktop) light.settings.keys = { openrouter: '', compat: '' };
       for (const a of light.annotations) {
         if (typeof a.screenshot === 'string' && a.screenshot.startsWith('data:')) { idbPut('shot:' + a.id, a.screenshot); a.screenshot = '@idb'; }
-        for (const m of (a.messages || [])) if (typeof m.image === 'string' && m.image.startsWith('data:')) { idbPut('img:' + m.id, m.image); m.image = '@idb'; }
+        for (const m of (a.messages || [])) if (typeof m.image === 'string' && m.image.startsWith('data:')) { idbPut(imageKey(a, m), m.image); m.image = '@idb'; }
       }
       localStorage.setItem(LS, JSON.stringify(light));
       scheduleFolderSync();
@@ -203,7 +207,53 @@ async function loadDocBytes(id) {
   if (doc.kind === 'bundle') return PAIR_BUNDLE ? b64ToBytes(PAIR_BUNDLE.pdfB64) : null;
   if (doc.kind === 'sample') return b64ToBytes(window.SAMPLE_PDF_B64);
   if (!_docBytes[id]) { const v = await idbGet('pdf:' + id); if (v) _docBytes[id] = (v instanceof Uint8Array) ? v : new Uint8Array(v); }
+  if (_docBytes[id] && !desktop && doc.kind === 'user' && !doc.pdfNotesRead) await (oldNotesReads[id] ||= readOldPdfNotes(doc));
   return _docBytes[id] ? _docBytes[id].slice() : null;   // hand PDF.js a copy so the cache can't be detached
+}
+// The website used to store a PDF saved by the Mac app as it was, without reading the notes inside.
+// Read them the first time such a library entry is used, so they show and are saved again. If the
+// read fails (say, offline), the entry stays unread and the next use tries again.
+const oldNotesReads = {};   // one read at a time per entry
+async function readOldPdfNotes(doc) {
+  try {
+    const inPdf = await readPdfNotes(_docBytes[doc.id]);
+    if (inPdf === undefined) return;
+    if (inPdf) {
+      _docBytes[doc.id] = inPdf.bytes; idbPut('pdf:' + doc.id, inPdf.bytes);
+      doc.sha = inPdf.documentId;
+      applyNotesJSON({ annotations: inPdf.annotations }, doc.id, { merge: true });
+    }
+    doc.pdfNotesRead = true;
+    save();
+  } finally { delete oldNotesReads[doc.id]; }
+}
+const sameBytes = (a, b) => Boolean(a && b && a.length === b.length && a.every((v, i) => v === b[i]));
+// Whether a document's notes still sit on the same content in another PDF of the paper: each page that
+// holds a note, drawn small without its comments, looks the same, with the same size, crop and rotation.
+// Other pages may change freely, and without notes there is nothing to check. Pages that can't be drawn
+// count as different.
+async function notesStillFit(docId, a, b) {
+  const pages = [...new Set(state.annotations.filter(n => docIdOf(n) === docId).flatMap(n => [n.page, n.nativeFigureComment?.page].filter(Boolean)))];
+  if (!pages.length || sameBytes(a, b)) return true;
+  setupWorker();
+  let x, y;
+  try {
+    [x, y] = await Promise.all([a, b].map(bytes => pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise));
+    for (const n of pages) {
+      if (!(n <= x.numPages && n <= y.numPages)) return false;
+      const [p, q] = await Promise.all([pagePicture(await x.getPage(n)), pagePicture(await y.getPage(n))]);
+      if (p !== q) return false;
+    }
+    return true;
+  } catch (e) { return false; }
+  finally { x?.destroy(); y?.destroy(); }
+}
+async function pagePicture(page) {
+  const full = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: 120 / full.width });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport, annotationMode: pdfjsLib.AnnotationMode.DISABLE }).promise;
+  return full.viewBox.join() + ' ' + full.rotation + ' ' + canvas.toDataURL();
 }
 async function switchDoc(id, reload = false) {
   if (id === state.ui.activeDoc && !reload) { renderTree(); return; }
@@ -221,26 +271,88 @@ async function switchDoc(id, reload = false) {
   render(); drawHighlights(); drawPins();
   prepareDocumentText(doc, 500);
 }
+/* ---------- notes saved inside a PDF by the Mac app ---------- */
+// The Mac app keeps notes inside the PDF (src/pdf-notes.js). Reading them needs pdf-lib, which loads
+// only for PDFs that carry PairedX notes, so other papers open as fast as before.
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script'); s.src = src;
+    s.onload = resolve; s.onerror = () => reject(new Error('Could not load ' + src));
+    document.head.appendChild(s);
+  });
+}
+let pdfNotesReady = null;
+function pdfNotes() {
+  pdfNotesReady ||= Promise.all([loadScript('/vendor/pdf-lib.min.js'), loadScript('/src/pdf-notes.js')])
+    .then(() => createPdfNotes(window.PDFLib), e => { pdfNotesReady = null; throw e; });
+  return pdfNotesReady;
+}
+// The embedded notes file, or (when an editor such as Preview dropped it) annotations PairedX wrote.
+async function hasPdfNotes(bytes) {
+  setupWorker();
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  try {
+    const files = await pdf.getAttachments();
+    if (files && Object.keys(files).some(name => /^pairedx(-\d+)?\.notes\.json$/i.test(name))) return true;
+    // Without the attachment (Preview can drop it), the notes live in highlights, rectangles and sticky
+    // notes, whose author an editor may change. Any comment-like mark sends the PDF to the full reader,
+    // which goes by PairedX's own fields. Links, pop-ups and form fields don't.
+    const ignored = [2, 16, 20];   // PDF.js annotation types: link, pop-up, form field
+    for (let n = 1; n <= pdf.numPages; n++) {
+      if ((await (await pdf.getPage(n)).getAnnotations()).some(a => !ignored.includes(a.annotationType))) return true;
+    }
+    return false;
+  } finally { pdf.destroy(); }
+}
+// { bytes, documentId, annotations } for a PDF with PairedX notes, and null for a PDF without them.
+// undefined means they could not be read this time (the reader is told), so the caller can retry.
+// The bytes come back without PairedX's own marks, because the reader draws each note itself.
+async function readPdfNotes(bytes) {
+  try {
+    if (!await hasPdfNotes(bytes)) return null;
+    const result = await (await pdfNotes()).readDocument(bytes);
+    return result.annotations ? result : null;
+  } catch (e) {
+    toast('Could not read the notes saved in this PDF: ' + (e.message || e), 'err');
+    return undefined;
+  }
+}
 async function openPdfFile(f, nativeFile) {
   if (!f) return null;
   // Grab folder access now, while the file-open click still counts as a user gesture, so we can
   // auto-offer matching notes even on a fresh session (re-granting needs a gesture).
   let noteDir = null;
   if (storageCfg().mode === 'folder') { try { noteDir = await notesDirHandle(true); } catch (e) {} }
-  const buf = new Uint8Array(await f.arrayBuffer());
+  let buf = new Uint8Array(await f.arrayBuffer());
   const name = f.name || 'Document.pdf';
-  const sha = nativeFile ? nativeFile.documentId : await sha256Hex(buf);
+  // A PDF saved by the Mac app carries its notes and its paper's identity. (The Mac app reads them
+  // natively, so nativeFile already holds them.)
+  const inPdf = nativeFile ? null : await readPdfNotes(buf);
+  if (inPdf === undefined) return null;   // unreadable: leave the library as it is (the reader was told)
+  if (inPdf) buf = inPdf.bytes;
+  const sha = nativeFile ? nativeFile.documentId : inPdf ? inPdf.documentId : await sha256Hex(buf);
   // Content addressing: if this exact PDF (by bytes) is already in the library — regardless of its
   // filename or which folder/machine it came from — reopen that entry instead of duplicating, so
   // its notes come with it automatically.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
-  const doc = dup || { id: uid('doc'), name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO() };
-  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision);
-  if (reload && dup.diskRevision && state.annotations.some(a => docIdOf(a) === doc.id)) {
+  const doc = dup || { id: uid('doc'), name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: true };
+  // The file opened replaces the library's PDF: it may hold comments added in another app. If the pages
+  // that hold the library's notes changed (removed, moved or cropped, say in Preview), its notes replace
+  // the library's too, after asking, so every note stays on its content. Otherwise notes merge.
+  const stored = dup && await loadDocBytes(dup.id);
+  const differs = Boolean(dup && !sameBytes(stored, buf));
+  const otherVersion = Boolean(differs && dup.kind !== 'sample' && !await notesStillFit(dup.id, stored, buf));
+  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision) || (!nativeFile && differs);
+  const hasNotes = dup && state.annotations.some(a => docIdOf(a) === dup.id);
+  if (reload && dup.diskRevision && hasNotes) {
     const accept = await confirmDialog('The PDF on disk has changed. Reload its saved notes and replace your local draft?', { okLabel: 'Reload PDF', cancelLabel: 'Keep draft' });
     if (!accept) return null;
-  }
+  } else if (otherVersion && !await confirmDialog('“' + name + '” is a different version of “' + dup.name + '” in your library: the pages with your notes differ. Open it instead? '
+    + 'Its pages and notes replace the ones you have now. To keep those, cancel and choose Save PDF with notes first.', { okLabel: 'Open this file' })) return null;
   if (!dup) state.docs.push(doc);
+  // A paper opened from a shared .html and not yet saved to a file keeps its notes; the file's merge in.
+  // (The bundled sample's demo notes are still replaced.)
+  const keepNotes = Boolean(dup && !dup.diskRevision && dup.kind !== 'sample' && !otherVersion);
   if (reload || !_docBytes[doc.id]) { _docBytes[doc.id] = buf; idbPut('pdf:' + doc.id, buf); }
   if (nativeFile) {
     doc.name = name;
@@ -249,12 +361,17 @@ async function openPdfFile(f, nativeFile) {
     if (reload) doc.kind = 'user';
   }
   if (nativeFile && (!dup || reload) && (nativeFile.annotations || reload)) {
-    applyNotesJSON({ annotations: nativeFile.annotations || [] }, doc.id);
+    applyNotesJSON({ annotations: nativeFile.annotations || [] }, doc.id, { merge: keepNotes });
   }
+  // On the website, merge like a notes file: the same paper may already have notes in this browser.
+  if (!nativeFile && (inPdf || otherVersion)) applyNotesJSON({ annotations: inPdf ? inPdf.annotations : [] }, doc.id, { merge: !otherVersion });
   state.ui.libView = 'home'; save();
   await switchDoc(doc.id, reload);
   updateStorage();
-  toast(dup ? 'Reopened ' + doc.name + ' — same paper, your notes are here.'
+  const count = inPdf && inPdf.annotations.length;
+  toast(inPdf ? 'Opened ' + doc.name + ' with the ' + count + ' note' + (count === 1 ? '' : 's') + ' saved in it.'
+    : otherVersion ? 'Opened ' + doc.name + ' in place of the other version.'
+    : dup ? 'Reopened ' + doc.name + ' — same paper, your notes are here.'
     : 'Opened ' + doc.name + ' — highlight text or capture a figure to start.');
   if (!nativeFile) maybeOfferFolderNotes(doc.id, noteDir);
   return doc.id;
@@ -275,14 +392,14 @@ async function openFiles(files) {
   // A shared "<paper>.annotated.html" carries the PDF + notes: open each as an editable library doc.
   for (const hf of htmls) { try { await importSharedHTML(hf); } catch (e) { toast('Could not open ' + hf.name + ': ' + (e && e.message || e), 'err'); } }
   const openedIds = [];
-  for (const f of pdfs) { try { const id = await openPdfFile(f); if (id) openedIds.push(id); } catch (e) { toast('Could not open ' + f.name + ': ' + (e && e.message || e), 'err'); } }
+  for (const f of pdfs.filter(f => !f.failed)) { try { const id = await openPdfFile(f, f.native); if (id) openedIds.push(id); } catch (e) { toast('Could not open ' + f.name + ': ' + (e && e.message || e), 'err'); } }
   for (const nf of notes) {
     let obj; try { obj = JSON.parse(await nf.text()); } catch (e) { toast('Could not read ' + nf.name + ' — not valid JSON.', 'err'); continue; }
-    await attachNotesFile(obj, nf.name, openedIds);
+    await attachNotesFile(obj, nf.name, pdfs.length ? { ids: openedIds, single: pdfs.length === 1 } : null);
   }
   // Opened a single PDF with no notes alongside it, and no notes folder is set to auto-search:
   // offer to pick its .notes.json by hand (folder mode is handled in openPdfFile → maybeOfferFolderNotes).
-  if (storageCfg().mode !== 'folder' && openedIds.length === 1 && !notes.length) maybeOfferNotesFallback(openedIds[0]);
+  if (!desktop && storageCfg().mode !== 'folder' && openedIds.length === 1 && !notes.length) maybeOfferNotesFallback(openedIds[0]);
 }
 // Import a shared single-file HTML (exported by exportSelfContainedHTML): pull the embedded PDF +
 // notes back out and add them as a normal, editable library document, so the recipient can keep
@@ -300,35 +417,57 @@ async function importSharedHTML(f) {
     bundle = JSON.parse(html.slice(start, end).trim());
   } catch (e) { toast('Could not read the shared paper in “' + f.name + '”.', 'err'); return; }
   if (!bundle || !bundle.pdfB64) { toast('“' + f.name + '” has no embedded PDF.', 'err'); return; }
-  const bytes = b64ToBytes(bundle.pdfB64);
-  const sha = bundle.sha || await sha256Hex(bytes);
+  let bytes = b64ToBytes(bundle.pdfB64);
+  const inPdf = await readPdfNotes(bytes);   // a shared copy of a PDF saved by the Mac app
+  if (inPdf === undefined) return;   // unreadable: leave the library as it is (the reader was told)
+  if (inPdf) bytes = inPdf.bytes;
+  const sha = inPdf?.documentId || bundle.sha || await sha256Hex(bytes);
   const name = bundle.name || (f.name || 'Shared paper').replace(/\.annotated\.html?$/i, '').replace(/\.html?$/i, '') + '.pdf';
   // Content-address dedupe: same paper already in the library → reuse it and merge, else add it.
-  let id, dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
-  if (dup) { id = dup.id; if (!_docBytes[id]) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); } }
-  else {
-    id = uid('doc'); _docBytes[id] = bytes; idbPut('pdf:' + id, bytes);
-    state.docs.push({ id, name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO() });
+  // The shared PDF replaces the library's: it may hold comments added in another app. If the pages that
+  // hold the library's notes changed (removed, moved or cropped), its notes replace the library's too;
+  // otherwise they merge. Ask first when notes would be replaced, or when the Mac app keeps the paper in a
+  // file: that file stays as it is, and Save asks where to keep the shared copy.
+  const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
+  const stored = dup && await loadDocBytes(dup.id);
+  const differs = Boolean(dup && !sameBytes(stored, bytes));
+  const otherVersion = differs && !await notesStillFit(dup.id, stored, bytes);
+  if (differs && (dup.fileToken || otherVersion)) {
+    const what = otherVersion ? 'a different version of “' + dup.name + '”: the pages with your notes differ. Open the shared version instead? Its pages and notes replace the ones you have now.'
+      : 'another copy of “' + dup.name + '”. Open the shared copy instead? Its notes are added to yours.';
+    const keep = dup.fileToken ? ' “' + dup.name + '” stays as it is on your Mac, and Save asks where to keep the shared copy.'
+      : ' To keep the notes you have now, cancel and choose Save PDF with notes first.';
+    if (!await confirmDialog('“' + f.name + '” has ' + what + keep, { okLabel: otherVersion ? 'Open shared version' : 'Open shared copy' })) return;
+    delete dup.fileToken; delete dup.diskRevision;
   }
+  const id = dup ? dup.id : uid('doc');
+  if (!dup || differs) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); }
+  if (!dup) state.docs.push({ id, name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: true });
   state.ui.libView = 'home'; save();
-  await switchDoc(id);
+  await switchDoc(id, differs);
   let n = 0;
-  if (bundle.notes && Array.isArray(bundle.notes.annotations)) n = applyNotesJSON(bundle.notes, id, { merge: true });
+  if (bundle.notes && Array.isArray(bundle.notes.annotations)) n = applyNotesJSON(bundle.notes, id, { merge: !otherVersion });
+  else if (otherVersion) applyNotesJSON({ annotations: [] }, id);
+  if (inPdf) n += applyNotesJSON({ annotations: inPdf.annotations }, id, { merge: true });
   updateStorage();
   toast('Opened ' + name + (n ? ' — ' + n + ' note' + (n === 1 ? '' : 's') + ' loaded. Keep annotating.' : '.'));
 }
 // Merge a parsed notes object into the library document it belongs to.
-async function attachNotesFile(obj, fileName, preferIds) {
+// Chosen together with PDFs (batch), a notes file belongs to one of the PDFs opened from that choice: the one
+// with its paper's identity or file name, or the only PDF chosen. If its PDF wasn't opened (say, cancelled),
+// it is skipped rather than merged into another version. Chosen alone, it matches any document.
+async function attachNotesFile(obj, fileName, batch) {
   if (!obj || !Array.isArray(obj.annotations)) { toast('“' + fileName + '” has no notes to import.', 'err'); return; }
   const sha = obj.document && obj.document.sha256;
-  let doc = null;
-  if (sha) doc = state.docs.find(d => d.sha && d.sha === sha && !d.trashed);           // bulletproof: by content
-  if (!doc && preferIds && preferIds.length) doc = state.docs.find(d => preferIds.includes(d.id));  // dropped alongside its PDF
-  if (!doc) {                                                                          // legacy fallback: by filename
-    const want = (String(fileName || '').replace(/\.notes\.json$/i, '').replace(/\.json$/i, '').replace(/[^\w.\- ]+/g, '_').trim() || 'document').toLowerCase();
-    doc = state.docs.find(d => !d.trashed && notesFileName(d.id).replace(/\.notes\.json$/i, '').toLowerCase() === want);
+  const want = (String(fileName || '').replace(/\.notes\.json$/i, '').replace(/\.json$/i, '').replace(/[^\w.\- ]+/g, '_').trim() || 'document').toLowerCase();
+  const docs = state.docs.filter(d => !d.trashed && (!batch || batch.ids.includes(d.id)));
+  const doc = (sha && docs.find(d => d.sha === sha))                                    // by the paper's identity
+    || docs.find(d => notesFileName(d.id).replace(/\.notes\.json$/i, '').toLowerCase() === want)   // by file name
+    || (batch && batch.single && docs[0]);                                             // the one PDF chosen with it
+  if (!doc) {
+    toast(batch ? 'Skipped “' + fileName + '”: its PDF wasn’t opened.' : 'Notes “' + fileName + '” don’t match an open document — open its PDF too.', 'err');
+    return;
   }
-  if (!doc) { toast('Notes “' + fileName + '” don’t match an open document — open its PDF too.', 'err'); return; }
   if (doc.id !== state.ui.activeDoc) await switchDoc(doc.id);
   const n = applyNotesJSON(obj, doc.id, { merge: true });
   if (n) toast(n + ' note' + (n === 1 ? '' : 's') + ' attached to “' + doc.name + '”.');
@@ -2420,7 +2559,7 @@ function commentHTML(t) {
 }
 // MathJax (tex-svg -> self-contained SVG, no font files) loads on demand, only when an
 // answer actually contains math, so users who never see math never pay for the download.
-let _mjTypesetT = null;
+let _mjTypesetT = null, _mjFailures = 0;
 function ensureMathJax() {
   if (window.MathJax || window.__mjLoading) return;
   window.__mjLoading = true;
@@ -2435,7 +2574,11 @@ function ensureMathJax() {
   if (embedded) s.textContent = embedded.textContent;
   else s.src = desktop ? '/offline/mathjax/tex-svg.js' : 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js';
   s.async = true; s.id = 'mathjax-script';
-  s.onerror = () => { window.__mjLoading = false; };
+  // A failed download (e.g. a network blip) is tried again twice on its own, then at the next redraw.
+  s.onerror = () => {
+    s.remove(); delete window.MathJax; window.__mjLoading = false;
+    if (++_mjFailures <= 2) setTimeout(scheduleTypeset, 2000 * _mjFailures);
+  };
   document.head.appendChild(s);
 }
 function mathRoots() {
@@ -2645,7 +2788,8 @@ function notesFileName(docId) {
   return base + '.notes.json';
 }
 function docNotesJSON(docId) {
-  const anns = state.annotations.filter(a => docIdOf(a) === docId).map(a => JSON.parse(JSON.stringify(a)));
+  // Files carry each note's own ID (pid; see applyNotesJSON), so they merge again where they came from.
+  const anns = state.annotations.filter(a => docIdOf(a) === docId).map(({ pid, ...a }) => JSON.parse(JSON.stringify({ ...a, id: pid || a.id })));
   const d = state.docs.find(x => x.id === docId) || activeDoc();
   return { app: 'Source-Linked AI Reading Workspace', schema: 1, exportedAt: nowISO(),
     document: { id: docId, sha256: (d && d.sha) || null, name: d ? d.name : 'document' }, noteCount: anns.length, annotations: anns };
@@ -2667,6 +2811,18 @@ const impCap = (o, k, max) => { if (o && typeof o[k] === 'string' && o[k].length
 // A plain non-negative integer, or the fallback. Rejects strings, NaN, Infinity and huge values.
 const impInt = (v, dflt) => { const n = parseInt(v, 10); return (Number.isFinite(n) && n >= 0 && n <= 1e6) ? n : dflt; };
 const IMP_TEXT_CAP = 2000000;   // ~2MB per text field — orders of magnitude above any real note/answer
+// The app reads these fields as text, or as lists of text, and calls string and array methods on them. An
+// imported field of another type would break rendering or the next load, so it is dropped (lists keep
+// only their text items; a trace keeps only its step objects).
+const IMP_TEXT_FIELDS = ['text', 'ascii', 'title', 'approximation_note', 'provider', 'model', 'actor', 'type', 'kind', 'visual_type',
+  'status', 'created_at', 'updated_at', 'selected_text', 'section', 'prefix', 'suffix', 'caption', 'source_type', 'color', 'name', 'result'];
+function impTypes(o) {
+  for (const k of IMP_TEXT_FIELDS) if (o[k] != null && typeof o[k] !== 'string') delete o[k];
+  for (const k of ['takeaways', 'chips', 'auto_tags', 'manual_tags']) if (k in o) o[k] = Array.isArray(o[k]) ? o[k].filter(v => typeof v === 'string') : [];
+  if ('trace' in o) o.trace = Array.isArray(o.trace) ? o.trace.filter(step => step && typeof step === 'object' && !Array.isArray(step)).map(impTypes) : [];
+  if (o.args != null && (typeof o.args !== 'object' || Array.isArray(o.args))) delete o.args;
+  return o;
+}
 function sanitizeImportedMessage(m) {
   if (!m || typeof m !== 'object') return null;
   let o; try { o = JSON.parse(JSON.stringify(m)); } catch (e) { return null; }   // deep clone; drops non-JSON values
@@ -2676,7 +2832,7 @@ function sanitizeImportedMessage(m) {
   if (Array.isArray(o.trace)) { o.trace = o.trace.slice(0, 500); o.trace.forEach(s => { impCap(s, 'text', IMP_TEXT_CAP); impCap(s, 'result', IMP_TEXT_CAP); }); }
   if (Array.isArray(o.takeaways)) o.takeaways = o.takeaways.slice(0, 200);
   if (Array.isArray(o.chips)) o.chips = o.chips.slice(0, 60);
-  return o;
+  return impTypes(o);
 }
 function sanitizeImportedAnnotation(a) {
   if (!a || typeof a !== 'object') return null;
@@ -2690,9 +2846,13 @@ function sanitizeImportedAnnotation(a) {
   o.anchor = impInt(o.anchor, 0);
   if ('screenshot' in o) o.screenshot = o.screenshot ? (safeImgSrc(o.screenshot) || null) : o.screenshot;
   ['selected_text', 'section', 'prefix', 'suffix', 'caption'].forEach(k => impCap(o, k, IMP_TEXT_CAP));
-  if (Array.isArray(o.rects)) o.rects = o.rects.slice(0, 5000);
-  if (Array.isArray(o.messages)) o.messages = o.messages.slice(0, 3000).map(sanitizeImportedMessage).filter(Boolean);
-  return o;
+  // Rendering and saving rely on these shapes: rectangles of numbers, a list of messages, and a figure
+  // comment's page and rectangle. Anything else is dropped rather than stored.
+  const rect = r => r && typeof r === 'object' && ['x', 'y', 'w', 'h'].every(k => Number.isFinite(r[k]));
+  o.rects = Array.isArray(o.rects) ? o.rects.slice(0, 5000).filter(rect) : [];
+  o.messages = Array.isArray(o.messages) ? o.messages.slice(0, 3000).map(sanitizeImportedMessage).filter(Boolean) : [];
+  if (o.nativeFigureComment && !(Number.isInteger(o.nativeFigureComment.page) && o.nativeFigureComment.page > 0 && rect(o.nativeFigureComment.rect))) delete o.nativeFigureComment;
+  return impTypes(o);
 }
 const sanitizeImportedNotes = (list) => (Array.isArray(list) ? list : []).slice(0, 50000).map(sanitizeImportedAnnotation).filter(Boolean);
 
@@ -2700,17 +2860,32 @@ function applyNotesJSON(obj, docId, opts) {
   if (!obj || !Array.isArray(obj.annotations)) { toast('That file has no notes to import.', 'err'); return 0; }
   const incoming = sanitizeImportedNotes(obj.annotations).map(a => { a.doc = docId; return a; });
   const others = state.annotations.filter(a => docIdOf(a) !== docId);
-  if (opts && opts.merge) {
-    const byId = new Map(state.annotations.filter(a => docIdOf(a) === docId).map(a => [a.id, a]));
-    const stamp = a => new Date(a.updated_at || a.created_at || 0).getTime() || 0;
-    for (const c of incoming) { const cur = byId.get(c.id); if (!cur || stamp(c) >= stamp(cur)) byId.set(c.id, c); }
-    state.annotations = others.concat([...byId.values()]);
-  } else {
-    state.annotations = others.concat(incoming);
+  // Replies, deletion and AI answers find a note by its ID anywhere in the library, so two documents must
+  // not share one: say, a paper opened again while its first copy is in the Trash. Such a note gets a new
+  // local ID and keeps its own as pid, which files are saved with and merges match on.
+  const taken = new Set(others.map(a => a.id));
+  const byId = new Map(opts && opts.merge ? state.annotations.filter(a => docIdOf(a) === docId).map(a => [a.pid || a.id, a]) : []);
+  for (const c of incoming) {
+    const cur = byId.get(c.id);
+    if (cur) { byId.set(c.id, mergeNote(cur, c)); continue; }
+    if (taken.has(c.id)) { c.pid = c.id; c.id = uid('ann'); }
+    byId.set(c.pid || c.id, c);
   }
+  state.annotations = others.concat([...byId.values()]);
   state.ui.activeId = null; if (typeof renumber === 'function') renumber();
   save(); render(); drawHighlights(); drawPins();
   return incoming.length;
+}
+// Two copies of one note: every message from both (a reply written on either side survives), and the
+// newer copy's other fields. A message both copies have, edited differently, comes from the newer copy.
+// Merging never deletes; a note or message missing from one side stays.
+function mergeNote(cur, inc) {
+  const stamp = a => new Date(a.updated_at || a.created_at || 0).getTime() || 0;
+  const [older, newer] = stamp(inc) >= stamp(cur) ? [cur, inc] : [inc, cur];
+  const messages = new Map();
+  for (const m of [...(older.messages || []), ...(newer.messages || [])]) messages.set(m.id || JSON.stringify([m.actor, m.created_at, m.text]), m);
+  const time = m => Date.parse(m.created_at) || 0;
+  return { ...newer, id: cur.id, pid: cur.pid, messages: [...messages.values()].sort((a, b) => time(a) - time(b)) };
 }
 async function chooseNotesFolder() {
   if (!fsSupported()) { toast('Folder sync needs Chrome or Edge. Use Export / Import notes instead.', 'err'); return false; }
@@ -2937,10 +3112,10 @@ async function shareDesignCSS() {
 // Notes for the self-contained export: like docNotesJSON, but with any images that were offloaded
 // to IndexedDB ("@idb") re-inlined as data URLs, so the shared file is truly standalone.
 async function notesJSONForExport(docId) {
-  const j = docNotesJSON(docId);
-  for (const a of j.annotations) {
-    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + a.id);
-    for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet('img:' + m.id);
+  const j = docNotesJSON(docId), local = state.annotations.filter(a => docIdOf(a) === docId);   // same order
+  for (const [i, a] of j.annotations.entries()) {
+    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + local[i].id) || (local[i].pid && await idbGet('shot:' + local[i].pid));
+    for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet(imageKey(local[i], m)) || await idbGet('img:' + m.id);
   }
   return j;
 }
@@ -3005,6 +3180,27 @@ async function exportSelfContainedHTML(docId, saveFile = saveAsFile) {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     toast('Exported ' + fname + ' — ' + sizeMB + ' MB, opens anywhere.');
   } catch (e) { toast('Could not build the file: ' + (e && e.message || e), 'err'); }
+}
+/* ---------- save the PDF with its notes inside ----------
+   The format PairedX for Mac saves (src/pdf-notes.js). Opening the PDF here or on the Mac brings the
+   notes back, and other PDF readers show them as comments. */
+async function savePdfWithNotes(docId = state.ui.activeDoc) {
+  const doc = state.docs.find(d => d.id === docId);
+  const bytes = doc && await loadDocBytes(docId);
+  if (!bytes) { toast('Open the PDF again before saving it.', 'err'); return; }
+  try {
+    const { annotations } = await notesJSONForExport(docId);
+    const pdf = await (await pdfNotes()).writeDocument(bytes, doc.sha || await sha256Hex(bytes), annotations);
+    const name = /\.pdf$/i.test(doc.name) ? doc.name : doc.name + '.pdf';
+    const done = 'with ' + annotations.length + ' note' + (annotations.length === 1 ? '' : 's') + ' inside.';
+    const r = await saveAsFile(name, pdf, { desc: 'PDF document', map: { 'application/pdf': ['.pdf'] } });
+    if (r.status === 'saved') { toast('Saved ' + r.name + ' ' + done); return; }
+    if (r.status === 'cancelled') return;
+    const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' })); const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast('Downloaded ' + name + ' ' + done);
+  } catch (e) { toast('Could not save the PDF: ' + (e && e.message || e), 'err'); }
 }
 function flashSaved() { const b = document.getElementById('btnSaveNotes'); if (b) { b.classList.add('saved'); setTimeout(() => b.classList.remove('saved'), 1400); } }
 // Save button. If a sync folder is set (Settings → Storage) it silently overwrites there; otherwise
@@ -3502,6 +3698,7 @@ function wire() {
   $('#btnSettings').onclick = () => openSettings();
   $('#newBtn').onclick = desktop ? desktop.open : () => $('#fileInput').click();
   { const sh = $('#btnShareHtml'); if (sh) sh.onclick = () => exportSelfContainedHTML(state.ui.activeDoc); }
+  { const sp = $('#btnSavePdf'); if (sp) sp.onclick = () => savePdfWithNotes(); }
   $('#fileInput').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; try { await openFiles(files); } catch (err) { toast('Could not open file: ' + (err && err.message || err), 'err'); } };
   // Drag-and-drop a PDF (and, optionally, its ".notes.json") anywhere on the reader to open them
   // together — the one gesture that makes a paper and its notes travel as a pair in any browser.
@@ -3755,7 +3952,7 @@ function initBundleState() {
 function applyReadOnly() {
   document.body.classList.add('readonly');
   ['newBtn', 'fileInput', 'toolHi', 'toolText', 'toolComment', 'toolShot', 'composer',
-   'btnSaveNotes', 'btnImportNotes', 'btnClearNotes', 'btnShareHtml', 'btnSettings'
+   'btnSaveNotes', 'btnImportNotes', 'btnClearNotes', 'btnShareHtml', 'btnSavePdf', 'btnSettings'
   ].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
   $$('.sb-storage').forEach(e => e.style.display = 'none');
   const banner = el('<div id="roBanner">Read-only annotated paper · To add notes, open this file at <a href="https://pairedx.com/app" target="_blank" rel="noopener">pairedx.com</a> · made with PairedX</div>');
@@ -3818,7 +4015,7 @@ async function boot() {
   // can draw on the whole document (not just visited pages).
   if (desktop) await desktop.start({
     openSettings, wireTextDragging,
-    openPdfFile, current: () => state.docs.find(d => d.id === state.ui.activeDoc && !d.trashed), bytes: loadDocBytes, notes: notesJSONForExport, toast,
+    openPdfFile, openFiles, current: () => state.docs.find(d => d.id === state.ui.activeDoc && !d.trashed), bytes: loadDocBytes, notes: notesJSONForExport, toast,
     shareHTML: exportSelfContainedHTML,
     didSave() { save(); renderTree(); flashSaved(); },
   });

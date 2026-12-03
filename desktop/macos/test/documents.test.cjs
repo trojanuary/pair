@@ -304,3 +304,58 @@ test('a figure sticky location is only taken from a sticky in the file, so a cra
   const saved = await PDFDocument.load(await writeDocument(opened.bytes, opened.documentId, opened.annotations));
   assert.equal(saved.getPages()[0].node.Annots().size(), 2, 'the outline and a fresh sticky beside it');
 });
+
+test('a figure note with a full-size screenshot is recovered when an editor drops the embedded file', async () => {
+  const source = await PDFDocument.create(); source.addPage([400, 600]);
+  const input = await source.save();
+  // About 300,000 characters, like a real capture. pdf-lib's decodeText() overflows on strings this long.
+  const screenshot = 'data:image/png;base64,' + require('node:crypto').randomBytes(220 * 1024).toString('base64');
+  const figure = { ...note, id: 'large-figure', source_type: 'screenshot', screenshot };
+  const pdf = await PDFDocument.load(await writeDocument(input, digest(input), [figure]));
+  pdf.catalog.delete(PDFName.of('Names')); pdf.catalog.delete(PDFName.of('PairedXWorkspace'));
+  const opened = await readDocument(await pdf.save());
+  assert.equal(opened.annotations.length, 1);
+  assert.equal(opened.annotations[0].screenshot, screenshot);
+});
+
+test('a comment edited in another reader A, then B, then back to A ends as A, and rereading adds nothing', async () => {
+  const source = await PDFDocument.create(); source.addPage([400, 600]);
+  const input = await source.save();
+  let bytes = await writeDocument(input, digest(input), [note]);
+  const primary = async pdfBytes => {
+    const pdf = await PDFDocument.load(pdfBytes);
+    const ref = pdf.getPages()[0].node.Annots().asArray().find(r => pdf.context.lookup(r).lookup(PDFName.of('PairedXNoteID'))?.decodeText() === note.id);
+    return { pdf, mark: pdf.context.lookup(ref) };
+  };
+  for (const text of ['A: original correction', 'B: revised correction', 'A: original correction']) {
+    const { pdf, mark } = await primary(bytes);
+    mark.set(PDFName.of('Contents'), PDFHexString.fromText(text));   // as another reader saves an edit
+    const edited = await pdf.save();
+    const first = await readDocument(edited), again = await readDocument(edited);
+    assert.deepEqual(again.annotations[0].messages.map(m => m.id), first.annotations[0].messages.map(m => m.id));
+    bytes = await writeDocument(first.bytes, first.documentId, first.annotations);
+    assert.equal((await primary(bytes)).mark.lookup(PDFName.of('Contents')).decodeText(), text);
+  }
+  const reviews = (await readDocument(bytes)).annotations[0].messages.filter(m => m.actor === 'pdf_reviewer');
+  assert.deepEqual(reviews.map(m => m.text), ['A: original correction', 'B: revised correction', 'A: original correction']);
+});
+
+test('notes are recovered when an editor rewrites their data as a UTF-16 or hex string', async () => {
+  const source = await PDFDocument.create(); source.addPage([400, 600]);
+  const input = await source.save();
+  for (const rewrite of [
+    text => PDFString.of('\u00FE\u00FF' + [...text].map(c => '\u0000' + c).join('')),   // UTF-16 literal
+    text => PDFHexString.fromText(text),                                                // UTF-16 hex
+  ]) {
+    const pdf = await PDFDocument.load(await writeDocument(input, digest(input), [note]));
+    pdf.catalog.delete(PDFName.of('Names')); pdf.catalog.delete(PDFName.of('PairedXWorkspace'));
+    for (const ref of pdf.getPages()[0].node.Annots().asArray()) {
+      const mark = pdf.context.lookup(ref);
+      const data = mark.lookup(PDFName.of('PairedXNoteData'));
+      if (data) mark.set(PDFName.of('PairedXNoteData'), rewrite(Buffer.from(data.asBytes()).toString('latin1')));
+    }
+    const opened = await readDocument(await pdf.save());
+    assert.equal(opened.annotations?.length, 1);
+    assert.equal(opened.annotations[0].id, note.id);
+  }
+});

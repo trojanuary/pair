@@ -45,7 +45,7 @@
 - **Steps:**
   1. Click once on the page background, then press `Tab` repeatedly to the end of the document.
   2. Write down every stop in order.
-- **Expect:** the order is: brand link "PairedX" → "Features" → "Docs" → "GitHub" → "Privacy" → "Clone from GitHub" → "Enter" → the "See it in action" scroll hint → "Try it live →" → "Open Settings" → "Open Templates" → the comparison table's scroll container (if focusable) → "Enter" → "Clone from GitHub" → footer brand → "AGPL-3.0" → footer "Features"/"Docs"/"GitHub"/"Privacy" → the GitHub and X social links. Every stop is visible on screen when focused, and DOM order matches visual order.
+- **Expect:** the order is: brand link "PairedX" → "Features" → "Docs" → "GitHub" → "Privacy" → "Download for macOS" → "Enter the web app" → the "See it in action" scroll hint → "Try it live →" → "Open Settings" → "Open Templates" → the comparison table's scroll container (if focusable) → "Enter the web app" → "Download for macOS" → "Download the Intel version" → "allow it in Privacy & Security" → footer brand → "AGPL-3.0" → footer "Features"/"Docs"/"GitHub"/"Privacy" → the GitHub and X social links. Every stop is visible on screen when focused, and DOM order matches visual order.
 - **Watch:** the `[data-reveal]` opacity animation (`index.html:185`) — if the safety-net `setTimeout(revealAll, 2200)` at `index.html:399` regresses, `Tab` can land on a link that is still `opacity:0` and invisible.
 
 ### A11Y-002 - Every landing-page button shows a focus ring
@@ -53,7 +53,7 @@
 
 - **Pre:** landing page, keyboard only.
 - **Steps:**
-  1. `Tab` onto "Enter", then "Clone from GitHub", then "Open Settings", then "Open the app"-style `.btn.lg` links.
+  1. `Tab` onto "Enter the web app", then "Download for macOS", then "Open Settings", then "Open the app"-style `.btn.lg` links.
   2. Then `Tab` onto the plain text links: "Features", "Docs", "Privacy", the footer links and the two social icon links.
 - **Expect:** `.btn` elements draw the explicit ring from `index.html:48` — `outline:2px solid var(--blue); outline-offset:2px`. The plain links draw the browser default ring. In all cases a ring is clearly visible against the `#F7F3EA` paper background.
 - **Watch:** a restyle that adds `outline:none` to `a` or `.btn` without a replacement. Also check the sticky header (`index.html:39`) does not clip the ring of a focused nav link.
@@ -111,11 +111,11 @@
 ### A11Y-008 - Mobile header still exposes the nav destinations
 **P1** * A11y * `index.html:195, 200-201`
 
-- **Pre:** landing page at 390×844 (or browser width < 560px).
+- **Pre:** landing page at 390×844 (or browser width ≤ 680px).
 - **Steps:**
   1. `Tab` from the top of the page and list the header stops.
   2. Look for a way to reach "Features", "Docs" and "Privacy" from the header.
-- **Expect:** at ≤900px `.nlinks` is `display:none` and at ≤560px `.nav-cta .ghost` is hidden too, leaving only the icon GitHub link (accessible name "GitHub") and "Enter". There is no hamburger menu — so "Features"/"Docs"/"Privacy" must still be reachable from the footer nav further down the page, and the footer must not also be hidden at this width.
+- **Expect:** at ≤960px `.nlinks` is `display:none` and at ≤680px `.nav-cta .mac-dl` ("Download for macOS") is hidden too, leaving only "Enter the web app". There is no hamburger menu — so "Features"/"Docs"/"Privacy" must still be reachable from the footer nav further down the page (and the Mac download from the CTA band), and the footer must not also be hidden at this width.
 - **Watch:** a hidden-by-`display:none` link is correctly removed from the tab order; the failure mode to look for is a future menu that hides links with `opacity:0` or `visibility` tricks, leaving invisible tab stops.
 
 ---

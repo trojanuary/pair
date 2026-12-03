@@ -207,6 +207,13 @@ def check_ocr(driver, url):
     return f"OCR does not finish in this browser even without the CSP: {plain}"
 
 
+# How long Safari took to download MathJax from its CDN, as the browser measured it.
+MATHJAX_DOWNLOAD = """
+  const entry = performance.getEntriesByType('resource').find(r => r.name.includes('/mathjax/'));
+  return entry ? (entry.duration / 1000).toFixed(1) + ' s' : 'not finished';
+"""
+
+
 def check_notes(driver, calls):
     state = driver.execute_script("return JSON.parse(localStorage.getItem('srw_state_v1') || 'null')")
     assert state["settings"]["enableWeb"] is False, "web search should start off"
@@ -220,6 +227,7 @@ def check_notes(driver, calls):
     for text in ("Why is the [CLS] token used?", "email bob@ai-lab.org about this"):
         send_note(driver, text)
     assert not calls, calls
+    started = time.time()
     send_note(driver, "@ai why mask 15% of tokens?")
     # The stub answer contains math, so the app loads MathJax from its CDN under the CSP.
     try:
@@ -227,10 +235,12 @@ def check_notes(driver, calls):
     except TimeoutException:
         seen = driver.execute_script("""
           const replies = [...document.querySelectorAll('#notesList .reply')].map(r => r.innerText.replace(/\\s+/g, ' ').slice(0, 80));
-          return { replies: replies.slice(-2), mathjax: window.MathJax?.version || (document.getElementById('mathjax-script') ? 'loading' : 'not requested'),
+          return { replies: replies.slice(-2), mathjax: window.MathJax?.version || (document.getElementById('mathjax-script') ? 'loading' : 'not loaded'),
                    focused: document.activeElement.id || document.activeElement.className, violations: window.violations };
         """)
-        raise AssertionError(f"No typeset answer after 60 s. AI requests: {len(calls)}. Page: {seen}") from None
+        download = driver.execute_script(MATHJAX_DOWNLOAD)
+        raise AssertionError(f"No typeset answer after 60 s. AI requests: {len(calls)}. MathJax download: {download}. Page: {seen}") from None
+    typeset = f"{time.time() - started:.1f} s after sending (MathJax download {driver.execute_script(MATHJAX_DOWNLOAD)})"
     assert calls[0]["maxTokens"] == 220 and 'why mask 15% of tokens?' in calls[0]["user"], calls[0]
     answer = calls[1]
     tools = [t["function"]["name"] for t in answer.get("tools", [])]
@@ -246,6 +256,7 @@ def check_notes(driver, calls):
     time.sleep(0.3)
     focused = driver.execute_script("return document.activeElement.id || document.activeElement.className")
     assert focused == "composerInput", f"the cursor jumped back to the note: {focused}"
+    return typeset
 
 
 def check_selection(driver):
@@ -308,9 +319,9 @@ def main():
         check_page_policy(driver, url)
         offsets.append(("page policy", page_offset(driver)))
         print("Page policy: CSP served and enforced, analytics stub allowed, PDF rendered", flush=True)
-        check_notes(driver, calls)
+        typeset = check_notes(driver, calls)
         offsets.append(("notes", page_offset(driver)))
-        print("Notes: plain notes sent nothing, @ai sent without web search, MathJax typeset the answer, placeholder fits", flush=True)
+        print(f"Notes: plain notes sent nothing, @ai sent without web search, MathJax typeset the answer in {typeset}, placeholder fits", flush=True)
         check_find(driver)
         offsets.append(("find", page_offset(driver)))
         print("Find: matches highlighted", flush=True)
