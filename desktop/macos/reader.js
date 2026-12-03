@@ -71,8 +71,8 @@
       files.onCommand((action, value) => run(async () => {
         if (action === 'settings') return reader.openSettings();
         if (action === 'error') return reader.toast(value, 'err');
-        if (action === 'open-files') return reader.openFiles(value.map(item => item.token   // a PDF the app opened for saving
-          ? Object.assign(new File([item.bytes], item.name, { type: 'application/pdf' }), { native: item })
+        if (action === 'open-files') return reader.openFiles(value.map(item => item.token || item.failed   // a PDF the app opened, or couldn't
+          ? Object.assign(new File(item.failed ? [] : [item.bytes], item.name, { type: 'application/pdf' }), { native: item.token && item, failed: item.failed })
           : new File([item.bytes], item.name)));
         if (action === 'share-html') return shareHTML();
         if (action === 'save' || action === 'save-as') await save(action === 'save-as');

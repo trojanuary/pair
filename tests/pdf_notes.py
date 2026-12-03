@@ -80,8 +80,27 @@ MAC_SAVE = """async original => {
   const figure = note('ann_fig', 'On the red picture', { source_type: 'text', rects: [{ x: 0.25, y: 0.25, w: 0.5, h: 0.5 }] });
   const flipped = await PDFLib.PDFDocument.create();
   for (const page of await flipped.copyPages(await PDFLib.PDFDocument.load(nestedBytes), [1, 0])) flipped.addPage(page);
+  // A comment edited in Preview: the mark's text changes, and the Mac app reads the edit as a reply.
+  const previewEdited = await PDFLib.PDFDocument.load(saved);
+  for (const ref of previewEdited.getPage(0).node.Annots().asArray()) {
+    const mark = previewEdited.context.lookup(ref);
+    if (mark.lookup(PDFLib.PDFName.of('PairedXNoteID'))?.decodeText() === 'ann_mac1') mark.set(PDFLib.PDFName.of('Contents'), PDFLib.PDFHexString.fromText('Edited in Preview'));
+  }
+  // The figure note saved with a different screenshot.
+  const pixel = color => { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, 1, 1); return c.toDataURL('image/png'); };
+  const resnapped = await writeDocument(bytes, documentId, (await readDocument(saved)).annotations.map(n => n.id === 'ann_mac2' ? { ...n, screenshot: pixel('green') } : n));
+  // Two pages, with the figure note on page 1 and its sticky moved to page 2.
+  const twoPages = await PDFLib.PDFDocument.load(await writeDocument(longerBytes, documentId,
+    [note('ann_fig2', 'A figure with its sticky on page 2', { source_type: 'screenshot', rects: [{ x: 0.1, y: 0.5, w: 0.4, h: 0.2 }], screenshot: pixel('red') })]));
+  const [one, two] = twoPages.getPages();
+  for (const [i, ref] of one.node.Annots().asArray().entries()) {
+    if (!twoPages.context.lookup(ref).has(PDFLib.PDFName.of('PairedXFigureNoteID'))) continue;
+    one.node.Annots().remove(i); two.node.addAnnot(ref); twoPages.context.lookup(ref).set(PDFLib.PDFName.of('P'), two.ref);
+    break;
+  }
   const base64 = data => { let s = ''; for (const b of data) s += String.fromCharCode(b); return btoa(s); };
   return { documentId, saved: base64(saved), afterPreview: base64(await edited.save()), later: base64(later),
+    previewEdited: base64(await previewEdited.save()), resnapped: base64(resnapped), figureOnTwoPages: base64(await twoPages.save()),
     commented: base64(await commented.save()), reordered: base64(reordered), cropped: base64(cropped),
     authorChanged: base64(await authorChanged.save()), replied: base64(replied), reorderedNotes: JSON.stringify(reorderedNotes),
     nested: base64(await writeDocument(nestedBytes, nestedId, [figure])),
@@ -105,7 +124,7 @@ COMMENTS = """async pdf => {
 # What the website stored for the open paper: its identity, and the PairedX marks left in its PDF.
 STORED = """async () => {
   const state = JSON.parse(localStorage.getItem('srw_state_v1'));
-  const doc = state.docs.find(d => d.id === state.ui.activeDoc && d.kind === 'user');
+  const doc = state && state.docs.find(d => d.id === state.ui.activeDoc && d.kind === 'user');   // none until the first save
   const db = await new Promise(resolve => { const r = indexedDB.open('srw_assets', 1); r.onsuccess = () => resolve(r.result); });
   const bytes = doc && await new Promise(resolve => { const r = db.transaction('assets').objectStore('assets').get('pdf:' + doc.id); r.onsuccess = () => resolve(r.result); });
   if (!bytes) return null;
@@ -247,6 +266,15 @@ LIBRARY = """() => JSON.parse(localStorage.getItem('srw_state_v1')).annotations
   .map(a => ({ doc: a.doc, id: a.id, own: a.pid || a.id, texts: (a.messages || []).map(m => m.text) }))"""
 
 
+# The stored screenshot of every library copy of a note, by the note's own ID.
+SCREENSHOTS = """async own => {
+  const state = JSON.parse(localStorage.getItem('srw_state_v1'));
+  const db = await new Promise(resolve => { const r = indexedDB.open('srw_assets', 1); r.onsuccess = () => resolve(r.result); });
+  const get = key => new Promise(resolve => { const r = db.transaction('assets').objectStore('assets').get(key); r.onsuccess = () => resolve(r.result); });
+  return Promise.all(state.annotations.filter(a => (a.pid || a.id) === own).map(a => get('shot:' + a.id)));
+}"""
+
+
 def wait_for_library(page, check, problem):
     """Waits until the saved library's notes pass check, and returns them."""
     for _ in range(50):
@@ -278,6 +306,8 @@ def reply(page, note_text, text):
 def local_edits(browser, url, files):
     """What happens to the notes the website already has when another copy of the paper arrives."""
     page = new_page(browser, url)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
     saved = base64.b64decode(files["saved"])
     open_pdf(page, "Mac saved.pdf", saved)
     expect(page.locator("#notesList .card")).to_have_count(2, timeout=15000)
@@ -312,8 +342,15 @@ def local_edits(browser, url, files):
     # The paper opened again while its first copy is in the Trash: the two copies share no note.
     first = page.evaluate("JSON.parse(localStorage.getItem('srw_state_v1')).ui.activeDoc")
     page.locator(".doc-row.active [data-trash]").dispatch_event("click")
-    open_pdf(page, "Mac saved.pdf", saved)
+    open_pdf(page, "Mac saved.pdf", base64.b64decode(files["resnapped"]))   # its figure note has another screenshot
     expect(page.locator("#toasts .toast").filter(has_text="with the 2 notes saved in it").last).to_be_visible(timeout=15000)
+    for _ in range(50):   # each copy keeps its own screenshot
+        shots = page.evaluate(SCREENSHOTS, "ann_mac2")
+        if len(shots) == 2 and all(shots) and shots[0] != shots[1]:
+            break
+        page.wait_for_timeout(100)
+    else:
+        raise AssertionError(f"the two copies' screenshots: {[s and s[:40] for s in shots]}")
     reply(page, "Written on the Mac", "Reply in the reopened copy")
     notes = wait_for_library(page, lambda notes: any("Reply in the reopened copy" in n["texts"] for n in notes), "the reply was not saved")
     assert len({n["id"] for n in notes}) == len(notes), notes
@@ -331,6 +368,44 @@ def local_edits(browser, url, files):
     expect(page.locator("#notesList .card")).to_have_count(1, timeout=15000)
     open_pdf(page, "Pictures.pdf", base64.b64decode(files["nestedFlipped"]))
     expect(page.locator(".confirm-msg")).to_contain_text("is a different version of", timeout=15000)
+    page.close()
+
+
+def external_edits(browser, url, files, original):
+    """A comment edited in Preview, opened three times; and a figure whose sticky sits on another page."""
+    page = new_page(browser, url)
+    for _ in range(3):
+        open_pdf(page, "Edited in Preview.pdf", base64.b64decode(files["previewEdited"]))
+        toast = page.locator("#toasts .toast").filter(has_text="saved in it")
+        expect(toast).to_have_count(1, timeout=15000)
+        expect(toast).to_have_count(0, timeout=10000)   # gone before the next open, so every open is counted
+    notes = wait_for_library(page, lambda notes: any("Edited in Preview" in n["texts"] for n in notes), "the Preview edit was not read")
+    assert sum(text == "Edited in Preview" for n in notes for text in n["texts"]) == 1, notes
+    page.close()
+
+    page = new_page(browser, url)
+    open_pdf(page, "Figure.pdf", base64.b64decode(files["figureOnTwoPages"]))
+    expect(page.locator("#notesList .card")).to_have_count(1, timeout=15000)
+    open_pdf(page, "Original.pdf", original)   # one page: the page with the figure's sticky is gone
+    expect(page.locator(".confirm-msg")).to_contain_text("is a different version of", timeout=15000)
+    page.close()
+
+    page = new_page(browser, url)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    open_pdf(page, "Mac saved.pdf", base64.b64decode(files["saved"]))
+    expect(page.locator("#notesList .card")).to_have_count(2, timeout=15000)
+    # A shared .html with broken note data: only what the app can show is kept, and the library still loads.
+    broken = [{"id": "bad_shapes", "page": "x", "rects": "nope", "messages": "nope"},
+              {"id": "bad_items", "rects": [None, {"x": "a"}], "messages": [None, 5, {"text": "A message that survives"}]}]
+    bundle = {"name": "Mac saved.pdf", "sha": files["documentId"], "pdfB64": files["saved"], "notes": {"annotations": broken}}
+    html = "<!doctype html><script>window.__PAIR_BUNDLE__=" + json.dumps(bundle) + ";</script>"
+    page.locator("#fileInput").set_input_files({"name": "Broken notes.annotated.html", "mimeType": "text/html", "buffer": html.encode()})
+    wait_for_library(page, lambda notes: any("A message that survives" in n["texts"] for n in notes), "the .html was not imported")
+    page.reload()
+    expect(page.locator("#notesList")).to_contain_text("Written on the Mac", timeout=25000)
+    assert not errors, errors
+
     page.close()
 
 
@@ -377,6 +452,8 @@ def main():
                 local_edits(browser, url, files)
                 print(f"{name} kept replies from both sides, skipped a damaged .html and a cancelled PDF's notes, "
                       "kept a reopened copy's notes apart and told different-looking pages apart", flush=True)
+                external_edits(browser, url, files, original)
+                print(f"{name} read a Preview edit once over three opens, saw a figure sticky's page go and survived broken note data", flush=True)
                 save_on_web(browser, url, base, sample_id)
                 print(f"{name} saved a PDF with notes that the Mac code and the website both open", flush=True)
 

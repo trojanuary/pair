@@ -145,10 +145,13 @@ function idbGet(key) {
     } catch (e) { res(null); }
   });
 }
+// A message's image is stored under its note's local ID too: two library copies of a note share message
+// IDs. (Images stored before were named by the message alone; rehydrateAssets still finds those.)
+const imageKey = (a, m) => 'img:' + a.id + ':' + m.id;
 async function rehydrateAssets() {
   for (const a of (state.annotations || [])) {
-    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + (a.pid || a.id));
-    for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet('img:' + m.id);
+    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + a.id);
+    for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet(imageKey(a, m)) || await idbGet('img:' + m.id);
   }
 }
 let saveT;
@@ -160,8 +163,8 @@ function save() {
       const light = JSON.parse(JSON.stringify(state));  // strip heavy images out of the localStorage copy
       if (desktop) light.settings.keys = { openrouter: '', compat: '' };
       for (const a of light.annotations) {
-        if (typeof a.screenshot === 'string' && a.screenshot.startsWith('data:')) { idbPut('shot:' + (a.pid || a.id), a.screenshot); a.screenshot = '@idb'; }
-        for (const m of (a.messages || [])) if (typeof m.image === 'string' && m.image.startsWith('data:')) { idbPut('img:' + m.id, m.image); m.image = '@idb'; }
+        if (typeof a.screenshot === 'string' && a.screenshot.startsWith('data:')) { idbPut('shot:' + a.id, a.screenshot); a.screenshot = '@idb'; }
+        for (const m of (a.messages || [])) if (typeof m.image === 'string' && m.image.startsWith('data:')) { idbPut(imageKey(a, m), m.image); m.image = '@idb'; }
       }
       localStorage.setItem(LS, JSON.stringify(light));
       scheduleFolderSync();
@@ -229,7 +232,7 @@ const sameBytes = (a, b) => Boolean(a && b && a.length === b.length && a.every((
 // Other pages may change freely, and without notes there is nothing to check. Pages that can't be drawn
 // count as different.
 async function notesStillFit(docId, a, b) {
-  const pages = [...new Set(state.annotations.filter(n => docIdOf(n) === docId).map(n => n.page))];
+  const pages = [...new Set(state.annotations.filter(n => docIdOf(n) === docId).flatMap(n => [n.page, n.nativeFigureComment?.page].filter(Boolean)))];
   if (!pages.length || sameBytes(a, b)) return true;
   setupWorker();
   let x, y;
@@ -388,7 +391,7 @@ async function openFiles(files) {
   // A shared "<paper>.annotated.html" carries the PDF + notes: open each as an editable library doc.
   for (const hf of htmls) { try { await importSharedHTML(hf); } catch (e) { toast('Could not open ' + hf.name + ': ' + (e && e.message || e), 'err'); } }
   const openedIds = [];
-  for (const f of pdfs) { try { const id = await openPdfFile(f, f.native); if (id) openedIds.push(id); } catch (e) { toast('Could not open ' + f.name + ': ' + (e && e.message || e), 'err'); } }
+  for (const f of pdfs.filter(f => !f.failed)) { try { const id = await openPdfFile(f, f.native); if (id) openedIds.push(id); } catch (e) { toast('Could not open ' + f.name + ': ' + (e && e.message || e), 'err'); } }
   for (const nf of notes) {
     let obj; try { obj = JSON.parse(await nf.text()); } catch (e) { toast('Could not read ' + nf.name + ' — not valid JSON.', 'err'); continue; }
     await attachNotesFile(obj, nf.name, pdfs.length ? { ids: openedIds, single: pdfs.length === 1 } : null);
@@ -2830,8 +2833,12 @@ function sanitizeImportedAnnotation(a) {
   o.anchor = impInt(o.anchor, 0);
   if ('screenshot' in o) o.screenshot = o.screenshot ? (safeImgSrc(o.screenshot) || null) : o.screenshot;
   ['selected_text', 'section', 'prefix', 'suffix', 'caption'].forEach(k => impCap(o, k, IMP_TEXT_CAP));
-  if (Array.isArray(o.rects)) o.rects = o.rects.slice(0, 5000);
-  if (Array.isArray(o.messages)) o.messages = o.messages.slice(0, 3000).map(sanitizeImportedMessage).filter(Boolean);
+  // Rendering and saving rely on these shapes: rectangles of numbers, a list of messages, and a figure
+  // comment's page and rectangle. Anything else is dropped rather than stored.
+  const rect = r => r && typeof r === 'object' && ['x', 'y', 'w', 'h'].every(k => Number.isFinite(r[k]));
+  o.rects = Array.isArray(o.rects) ? o.rects.slice(0, 5000).filter(rect) : [];
+  o.messages = Array.isArray(o.messages) ? o.messages.slice(0, 3000).map(sanitizeImportedMessage).filter(Boolean) : [];
+  if (o.nativeFigureComment && !(Number.isInteger(o.nativeFigureComment.page) && o.nativeFigureComment.page > 0 && rect(o.nativeFigureComment.rect))) delete o.nativeFigureComment;
   return o;
 }
 const sanitizeImportedNotes = (list) => (Array.isArray(list) ? list : []).slice(0, 50000).map(sanitizeImportedAnnotation).filter(Boolean);
@@ -3092,10 +3099,10 @@ async function shareDesignCSS() {
 // Notes for the self-contained export: like docNotesJSON, but with any images that were offloaded
 // to IndexedDB ("@idb") re-inlined as data URLs, so the shared file is truly standalone.
 async function notesJSONForExport(docId) {
-  const j = docNotesJSON(docId);
-  for (const a of j.annotations) {
-    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + a.id);
-    for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet('img:' + m.id);
+  const j = docNotesJSON(docId), local = state.annotations.filter(a => docIdOf(a) === docId);   // same order
+  for (const [i, a] of j.annotations.entries()) {
+    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + local[i].id);
+    for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet(imageKey(local[i], m)) || await idbGet('img:' + m.id);
   }
   return j;
 }

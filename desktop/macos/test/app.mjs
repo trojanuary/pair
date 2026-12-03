@@ -365,6 +365,15 @@ async function batchImports(app, page) {
   await chooseFiles(app, [renamed, legacy]);
   await page.waitForFunction(() => document.querySelectorAll('#notesList .card').length === 3);
 
+  // A PDF that can't be opened, chosen with its notes: the notes are skipped too.
+  const broken = path.join(fixture, 'Broken.pdf'), brokenNotes = path.join(fixture, 'Broken.notes.json');
+  await fs.writeFile(broken, 'This is not a PDF.');
+  await fs.writeFile(brokenNotes, JSON.stringify({ app: 'PairedX', schema: 1, document: { sha256: paper.documentId },
+    annotations: [note('ann_broken', 1, 'Should not be attached')] }));
+  await chooseFiles(app, [broken, brokenNotes]);
+  await page.locator('#toasts .toast').filter({ hasText: 'Skipped “Broken.notes.json”' }).waitFor();
+  assert.equal(await page.locator('#notesList .card').count(), 3);
+
   // A revised PDF with a page added, chosen with its notes. Keeping the draft skips those notes too.
   const longer = await PDFDocument.load(paper.bytes);
   longer.addPage();

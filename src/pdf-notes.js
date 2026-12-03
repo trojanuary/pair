@@ -220,7 +220,11 @@ async function readDocument(bytes) {
     if (change) for (const content of new Set([change.primary, change.comment])) {
       if (content === undefined) continue;
       const edited = new Date().toISOString();
-      (note.messages ||= []).push({ id: 'm_' + crypto.randomUUID(), actor: 'pdf_reviewer', type: 'comment', text: content, created_at: edited });
+      // Named by the note and the text, so reading the same edit again gives the same message, not another one.
+      const messageId = 'm_pdf_' + (await sha256(utf8.encode(id + '\n' + content))).slice(0, 24);
+      if (!(note.messages ||= []).some(m => m.id === messageId)) {
+        note.messages.push({ id: messageId, actor: 'pdf_reviewer', type: 'comment', text: content, created_at: edited });
+      }
       note.updated_at = edited;
     }
   }

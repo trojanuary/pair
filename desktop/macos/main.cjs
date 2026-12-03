@@ -60,7 +60,10 @@ function openPaths(paths) {
     const batch = [];
     for (const filename of paths) {
       try { batch.push(isPdf(filename) ? await files.open(filename) : { name: path.basename(filename), bytes: await fs.readFile(filename) }); }
-      catch (error) { send('error', 'Could not open ' + path.basename(filename) + '. ' + error.message); }
+      catch (error) {
+        send('error', 'Could not open ' + path.basename(filename) + '. ' + error.message);
+        if (isPdf(filename)) batch.push({ name: path.basename(filename), failed: true });   // its notes file is skipped too
+      }
     }
     if (batch.length) send('open-files', batch);
   });
