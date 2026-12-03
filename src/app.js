@@ -3062,6 +3062,31 @@ async function exportSelfContainedHTML(docId, saveFile = saveAsFile) {
     toast('Exported ' + fname + ' — ' + sizeMB + ' MB, opens anywhere.');
   } catch (e) { toast('Could not build the file: ' + (e && e.message || e), 'err'); }
 }
+/* ---------- save the PDF with its notes inside ----------
+   The format PairedX for Mac saves (src/pdf-notes.js). Opening the PDF here or on the Mac brings the
+   notes back, and other PDF readers show them as comments. */
+async function savePdfWithNotes(docId = state.ui.activeDoc) {
+  const doc = state.docs.find(d => d.id === docId);
+  const bytes = doc && await loadDocBytes(docId);
+  if (!bytes) { toast('Open the PDF again before saving it.', 'err'); return; }
+  try {
+    const notes = await pdfNotes();
+    // Library copies made before the website read Mac notes may still hold them; start from the bare paper.
+    const stored = await notes.readDocument(bytes);
+    const documentId = stored.annotations ? stored.documentId : doc.sha || stored.documentId;
+    const { annotations } = await notesJSONForExport(docId);
+    const pdf = await notes.writeDocument(stored.bytes, documentId, annotations);
+    const name = /\.pdf$/i.test(doc.name) ? doc.name : doc.name + '.pdf';
+    const done = 'with ' + annotations.length + ' note' + (annotations.length === 1 ? '' : 's') + ' inside.';
+    const r = await saveAsFile(name, pdf, { desc: 'PDF document', map: { 'application/pdf': ['.pdf'] } });
+    if (r.status === 'saved') { toast('Saved ' + r.name + ' ' + done); return; }
+    if (r.status === 'cancelled') return;
+    const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' })); const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast('Downloaded ' + name + ' ' + done);
+  } catch (e) { toast('Could not save the PDF: ' + (e && e.message || e), 'err'); }
+}
 function flashSaved() { const b = document.getElementById('btnSaveNotes'); if (b) { b.classList.add('saved'); setTimeout(() => b.classList.remove('saved'), 1400); } }
 // Save button. If a sync folder is set (Settings → Storage) it silently overwrites there; otherwise
 // it pops a Save As dialog so the user chooses where — and can overwrite in place instead of piling
@@ -3558,6 +3583,7 @@ function wire() {
   $('#btnSettings').onclick = () => openSettings();
   $('#newBtn').onclick = desktop ? desktop.open : () => $('#fileInput').click();
   { const sh = $('#btnShareHtml'); if (sh) sh.onclick = () => exportSelfContainedHTML(state.ui.activeDoc); }
+  { const sp = $('#btnSavePdf'); if (sp) sp.onclick = () => savePdfWithNotes(); }
   $('#fileInput').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; try { await openFiles(files); } catch (err) { toast('Could not open file: ' + (err && err.message || err), 'err'); } };
   // Drag-and-drop a PDF (and, optionally, its ".notes.json") anywhere on the reader to open them
   // together — the one gesture that makes a paper and its notes travel as a pair in any browser.
@@ -3811,7 +3837,7 @@ function initBundleState() {
 function applyReadOnly() {
   document.body.classList.add('readonly');
   ['newBtn', 'fileInput', 'toolHi', 'toolText', 'toolComment', 'toolShot', 'composer',
-   'btnSaveNotes', 'btnImportNotes', 'btnClearNotes', 'btnShareHtml', 'btnSettings'
+   'btnSaveNotes', 'btnImportNotes', 'btnClearNotes', 'btnShareHtml', 'btnSavePdf', 'btnSettings'
   ].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
   $$('.sb-storage').forEach(e => e.style.display = 'none');
   const banner = el('<div id="roBanner">Read-only annotated paper · To add notes, open this file at <a href="https://pairedx.com/app" target="_blank" rel="noopener">pairedx.com</a> · made with PairedX</div>');

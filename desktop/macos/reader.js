@@ -3,6 +3,7 @@
   const files = window.pairedxFiles;
   if (!files) return;
   document.getElementById('btnShareHtml')?.remove();
+  document.getElementById('btnSavePdf')?.remove();   // File → Save does this on the Mac
 
   let reader;
   let keyStatus = { openrouter: false, compat: false };

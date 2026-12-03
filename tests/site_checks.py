@@ -227,8 +227,8 @@ def check_notes(driver, calls):
     for text in ("Why is the [CLS] token used?", "email bob@ai-lab.org about this"):
         send_note(driver, text)
     assert not calls, calls
-    send_note(driver, "@ai why mask 15% of tokens?")
     started = time.time()
+    send_note(driver, "@ai why mask 15% of tokens?")
     # The stub answer contains math, so the app loads MathJax from its CDN under the CSP.
     try:
         wait_for(driver, "return document.querySelector('#notesList mjx-container svg')", 60)
@@ -240,7 +240,7 @@ def check_notes(driver, calls):
         """)
         download = driver.execute_script(MATHJAX_DOWNLOAD)
         raise AssertionError(f"No typeset answer after 60 s. AI requests: {len(calls)}. MathJax download: {download}. Page: {seen}") from None
-    typeset = f"{time.time() - started:.1f} s, of which the MathJax download took {driver.execute_script(MATHJAX_DOWNLOAD)}"
+    typeset = f"{time.time() - started:.1f} s after sending (MathJax download {driver.execute_script(MATHJAX_DOWNLOAD)})"
     assert calls[0]["maxTokens"] == 220 and 'why mask 15% of tokens?' in calls[0]["user"], calls[0]
     answer = calls[1]
     tools = [t["function"]["name"] for t in answer.get("tools", [])]

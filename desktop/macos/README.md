@@ -14,7 +14,7 @@ The button appears for about an hour after the blocked attempt. Repeat these ste
 
 Open a PDF from Finder, the sidebar, or **File → Open…**. Use **⌘S** to save the paper and its notes together. **⇧⌘S** saves a copy. The bundled BERT sample asks for a destination on its first save.
 
-To continue notes from the website, choose **File → Open…** and select the `.annotated.html` it shared, or the PDF together with its `.notes.json`. You can also drag them onto the window. **⌘S** then saves the notes into a PDF. PDFs saved here open on the website with their notes.
+To continue notes from the website, choose **Save PDF with notes** there and open that PDF here. The app also opens the website's `.annotated.html`, or a PDF together with its `.notes.json`, from **File → Open…** or by dragging them onto the window. PDFs saved here open on the website with their notes.
 
 Choose **File → Share as HTML…** to export a read-only copy of the paper, notes and math that opens offline in a browser.
 

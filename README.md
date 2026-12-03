@@ -21,7 +21,7 @@
 
 ## What it is
 
-PairedX is a reading workspace for papers and reports, available in a browser and as a Mac app. Open a PDF, highlight text or capture a figure, and ask an AI about it. The answer stays **linked to that exact passage or region**. The web reader keeps a local library and can export notes as `.notes.json`. The Mac app saves the notes inside the PDF. Each one opens the other's files.
+PairedX is a reading workspace for papers and reports, available in a browser and as a Mac app. Open a PDF, highlight text or capture a figure, and ask an AI about it. The answer stays **linked to that exact passage or region**. Both save the notes inside the PDF, so a paper moves between the website and the Mac app with its notes. The web reader also keeps a local library.
 
 - **Source-linked notes** — highlights, comments, screenshots, and AI answers all pin to their location in the document. When you drag through a bullet indent or past a line ending, the selection follows the nearest line of text.
 - **A tool-using AI agent** — for questions it needs more context for, the AI can read other pages, search the whole document, pull the outline, and generate diagrams/images — you can watch every step under *“Show the agent’s work.”*
@@ -82,7 +82,7 @@ Any one of these exists somewhere — having them **together** is the wedge. (We
 
 <div align="center"><img src="docs/screenshots/05-ai-answer.framed.png" alt="A source-linked AI answer with rendered LaTeX and a provenance panel" width="410"></div>
 
-**4. Save your notes.** In the web reader, use **Settings → Storage** to choose a notes folder in a supported browser, or export and import notes as JSON. On Mac, choose **File → Save** (⌘S) to write the annotations into your PDF.
+**4. Save your notes.** In the web reader, choose **Save PDF with notes** to keep the paper and its notes in one file. You can also choose a notes folder in **Settings → Storage** in a supported browser, or export and import notes as JSON. On Mac, choose **File → Save** (⌘S) to write the annotations into your PDF.
 
 ## PairedX for Mac
 
@@ -102,10 +102,12 @@ The PDF carries the plain-text comments that other readers can display. Reopen i
 
 ### Move notes between the website and the Mac
 
-- **Mac to website:** open the PDF saved by the Mac app on the website. Its notes, figures and threads come with it, even after Preview has edited the file. A **Share as HTML** copy also opens on the website.
-- **Website to Mac:** in the Mac app, choose **File → Open…** and select the website's `.annotated.html`, or the PDF together with its `.notes.json`. You can also drag them onto the window. Then choose **File → Save** to write the notes into a PDF.
+The PDF carries the notes both ways:
 
-PairedX recognises a paper by its content, not its file name, so notes for the same paper are merged.
+- **Website to Mac:** choose **Save PDF with notes** in the website's sidebar, then open that PDF in the Mac app.
+- **Mac to website:** open the PDF saved by the Mac app on the website. Its notes, figures and threads come with it, even after Preview has edited the file.
+
+The Mac app also opens the website's `.annotated.html`, or a PDF together with its `.notes.json`. PairedX recognises a paper by its content, not its file name, so notes for the same paper are merged. Use **Share as HTML** to send a read-only copy to someone who doesn't use PairedX.
 
 ## Configure the AI
 
