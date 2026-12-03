@@ -1,6 +1,7 @@
 # dependencies / build output
 node_modules/
 dist/
+__pycache__/
 
 # Vercel
 .vercel/
