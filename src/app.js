@@ -1978,8 +1978,15 @@ function attachMentions(ta) {
 /* ---------- composer ---------- */
 // Focus the inline composer that lives inside the active note card.
 function focusThreadCompose() {
-  const go = () => { const ta = document.querySelector('.card.sel .tc-input'); if (!ta) return; try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); } };
-  go(); requestAnimationFrame(go); setTimeout(go, 60);
+  const go = retry => {
+    const ta = document.querySelector('.card.sel .tc-input'); if (!ta) return;
+    // The retries catch a re-render that replaced the box. If the reader has since clicked into another
+    // text field (say the document question box), keep the cursor there instead of splitting their typing.
+    const other = document.activeElement;
+    if (retry && other !== ta && other && other.matches('input, textarea')) return;
+    try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
+  };
+  go(false); requestAnimationFrame(() => go(true)); setTimeout(() => go(true), 60);
 }
 const focusComposer = focusThreadCompose;   // back-compat alias for existing callers
 // An @ai mention must stand as its own word, so an email address or link containing "@ai" is plain text.

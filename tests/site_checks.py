@@ -226,6 +226,17 @@ def check_notes(driver, calls):
     answer = calls[1]
     tools = [t["function"]["name"] for t in answer.get("tools", [])]
     assert "web_search" not in tools and not answer.get("web"), answer
+    # Sending re-focuses the note's reply box again a moment later. That must not pull the cursor
+    # out of the document question box if the reader has moved there in the meantime.
+    driver.execute_script("""
+      const reply = document.querySelector('.card.sel .tc-input');
+      reply.value = 'one more plain note';
+      reply.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      document.getElementById('composerInput').focus();
+    """)
+    time.sleep(0.3)
+    focused = driver.execute_script("return document.activeElement.id || document.activeElement.className")
+    assert focused == "composerInput", f"the cursor jumped back to the note: {focused}"
 
 
 def check_selection(driver):
