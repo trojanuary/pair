@@ -262,9 +262,17 @@ def open_pdf(page, name, pdf):
 
 
 def reply(page, note_text, text):
-    page.locator("#notesList .card").filter(has_text=note_text).first.click()
-    page.locator(".card.sel .tc-input").fill(text)
-    page.locator(".card.sel .tc-send").click()
+    # The notes list can redraw just after a paper opens and drop a click; select the note until it shows as selected.
+    selected = page.locator(".card.sel").filter(has_text=note_text)
+    for _ in range(5):
+        page.locator("#notesList .card").filter(has_text=note_text).first.click()
+        try:
+            expect(selected).to_be_visible(timeout=2000)
+            break
+        except AssertionError:
+            pass
+    selected.locator(".tc-input").fill(text)
+    selected.locator(".tc-send").click()
 
 
 def local_edits(browser, url, files):
