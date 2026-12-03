@@ -41,10 +41,20 @@ MAC_SAVE = """async original => {
   // The same two pages in the other order, each note moved along with its page.
   const swapped = await PDFLib.PDFDocument.create();
   for (const page of await swapped.copyPages(await PDFLib.PDFDocument.load(longerBytes), [1, 0])) swapped.addPage(page);
-  const reordered = await writeDocument(await swapped.save(), documentId,
-    JSON.parse(JSON.stringify(laterNotes)).map(n => ({ ...n, page: 3 - n.page })));
+  const swappedBytes = await swapped.save();
+  const reorderedNotes = JSON.parse(JSON.stringify(laterNotes)).map(n => ({ ...n, page: 3 - n.page }));
+  const reordered = await writeDocument(swappedBytes, documentId, JSON.parse(JSON.stringify(reorderedNotes)));
+  // The reordered version with its first page cropped.
+  const smaller = await PDFLib.PDFDocument.load(swappedBytes);
+  smaller.getPage(0).setCropBox(0, 100, 550, 540);
+  const cropped = await writeDocument(await smaller.save(), documentId, reorderedNotes);
+  // The later version with a comment added in another app, which PairedX doesn't read but must keep.
+  const commented = await PDFLib.PDFDocument.load(later);
+  commented.getPage(0).node.addAnnot(commented.context.register(commented.context.obj({ Type: 'Annot', Subtype: 'Text',
+    Rect: [40, 40, 60, 60], T: PDFLib.PDFString.of('Reviewer'), Contents: PDFLib.PDFString.of('Comment from another app') })));
   const base64 = data => { let s = ''; for (const b of data) s += String.fromCharCode(b); return btoa(s); };
-  return { documentId, saved: base64(saved), afterPreview: base64(await edited.save()), later: base64(later), reordered: base64(reordered) };
+  return { documentId, saved: base64(saved), afterPreview: base64(await edited.save()), later: base64(later),
+    commented: base64(await commented.save()), reordered: base64(reordered), cropped: base64(cropped) };
 }"""
 
 # Reads a PDF with the Mac app's code: the paper's identity and the notes the Mac app would open.
@@ -52,6 +62,13 @@ MAC_READ = """async pdf => {
   const bytes = Uint8Array.from(atob(pdf), c => c.charCodeAt(0));
   const { documentId, annotations } = await createPdfNotes(PDFLib).readDocument(bytes);
   return { documentId, notes: annotations ? annotations.length : 0 };
+}"""
+
+# The text of every comment in a PDF.
+COMMENTS = """async pdf => {
+  const doc = await PDFLib.PDFDocument.load(Uint8Array.from(atob(pdf), c => c.charCodeAt(0)));
+  return doc.getPages().flatMap(page => (page.node.Annots()?.asArray() || [])
+    .map(ref => doc.context.lookup(ref).lookup(PDFLib.PDFName.of('Contents'))?.decodeText()));
 }"""
 
 # What the website stored for the open paper: its identity, and the PairedX marks left in its PDF.
@@ -62,8 +79,9 @@ STORED = """async () => {
   const bytes = doc && await new Promise(resolve => { const r = db.transaction('assets').objectStore('assets').get('pdf:' + doc.id); r.onsuccess = () => resolve(r.result); });
   if (!bytes) return null;
   const pdf = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
-  const marks = (await (await pdf.getPage(1)).getAnnotations()).filter(a => a.titleObj?.str === 'PairedX').length;
-  return { sha: doc.sha, userDocs: state.docs.filter(d => d.kind === 'user' && !d.trashed).length, marks };
+  const annotations = await (await pdf.getPage(1)).getAnnotations();
+  const marks = annotations.filter(a => a.titleObj?.str === 'PairedX').length;
+  return { sha: doc.sha, userDocs: state.docs.filter(d => d.kind === 'user' && !d.trashed).length, marks, comments: annotations.length - marks };
 }"""
 
 # Stores a PDF the way the previous website version did: the file as it was, without reading its notes.
@@ -105,7 +123,8 @@ def expect_stored(page, **expected):
 
 def new_page(browser, url):
     page = browser.new_page(viewport={"width": 1460, "height": 940})
-    page.add_init_script("delete window.showSaveFilePicker")   # every browser can download; only some have Save As
+    # Every browser can download; only some have Save As. The one-time tip about where downloads go is seen.
+    page.add_init_script("delete window.showSaveFilePicker; localStorage.setItem('srw_saveas_tip', '1')")
     page.goto(url)
     expect(page.locator('#contPages .pg[data-page="1"] .textLayer')).to_contain_text("BERT", timeout=25000)
     return page
@@ -148,12 +167,26 @@ def open_on_web(browser, url, base, name, pdf, files, original):
     expect(page.locator("#pageTotal")).to_have_text("/ 2")
     expect(page.locator('#contPages .pg[data-page="2"] .textLayer')).to_contain_text("A page added later", timeout=15000)
     expect(page.locator("#notesList .card")).to_have_count(3)
+    # Same pages with a comment added in another app: no question, and the comment is kept.
+    page.locator("#fileInput").set_input_files({"name": name, "mimeType": "application/pdf", "buffer": base64.b64decode(files["commented"])})
+    expect_stored(page, comments=1)
+    expect(page.locator(".confirm-box")).to_have_count(0)
+    saved, notes = save_pdf(page)
+    assert notes == 3 and "Comment from another app" in run_mac_code(browser, base, COMMENTS, saved), notes
     # The same pages in another order are another version too: page 1 is now the added page.
     page.locator("#fileInput").set_input_files({"name": name, "mimeType": "application/pdf", "buffer": base64.b64decode(files["reordered"])})
     expect(page.locator(".confirm-msg")).to_contain_text("is a different version of", timeout=15000)
     page.locator('.confirm-box [data-cd="1"]').click()
     expect(page.locator('#contPages .pg[data-page="1"] .textLayer')).to_contain_text("A page added later", timeout=15000)
     expect(page.locator("#notesList .card")).to_have_count(3)
+    # A cropped page is another version too.
+    page.locator("#fileInput").set_input_files({"name": name, "mimeType": "application/pdf", "buffer": base64.b64decode(files["cropped"])})
+    expect(page.locator(".confirm-msg")).to_contain_text("is a different version of", timeout=15000)
+    page.locator('.confirm-box [data-cd="1"]').click()
+    page.wait_for_function("""() => {
+      const [one, two] = [1, 2].map(n => document.querySelector(`#contPages .pg[data-page="${n}"]`)?.getBoundingClientRect().height);
+      return one && two && one < two * 0.8;
+    }""", timeout=15000)
     saved, notes = save_pdf(page)
     assert notes == 3 and run_mac_code(browser, base, MAC_READ, saved) == {"documentId": documentId, "notes": 3}
     assert not errors, errors
@@ -215,7 +248,7 @@ def main():
                 files = run_mac_code(browser, base, MAC_SAVE, original)
                 for label, key in (("Mac saved.pdf", "saved"), ("Mac after Preview.pdf", "afterPreview")):
                     open_on_web(browser, url, base, label, base64.b64decode(files[key]), files, original)
-                print(f"{name} opened the Mac app's notes, with and without the attached notes file, and later saves with pages added or moved", flush=True)
+                print(f"{name} opened the Mac app's notes, with and without the attached notes file, and later saves with pages added, moved or cropped or a comment added", flush=True)
                 upgrade_old_library(browser, url, base, base64.b64decode(files["saved"]), files["documentId"])
                 print(f"{name} read the notes inside a PDF stored by the previous website version", flush=True)
                 save_on_web(browser, url, base, sample_id)

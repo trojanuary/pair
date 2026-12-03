@@ -233,9 +233,9 @@ async function samePages(a, b) {
     return x.length === y.length && x.every((page, i) => page === y[i]);
   } catch (e) { return false; }
 }
-// Each page as drawn: its size, rotation, and the bytes of its content and of the images and forms it
-// uses. Saving notes leaves these alone (pdf-lib only adds a "q" stream before the content and a "Q"
-// stream after it); adding, removing or moving pages changes them.
+// Each page as drawn: its size, crop, rotation, and the bytes of its content and of the images and forms
+// it uses. Saving notes leaves these alone (pdf-lib only adds a "q" stream before the content and a "Q"
+// stream after it); adding, removing, moving or cropping pages changes them.
 async function pageFingerprints(bytes) {
   await pdfNotes();   // loads pdf-lib
   const { PDFDocument, PDFName, PDFDict, PDFArray, PDFStream, PDFRawStream, decodePDFRawStream } = window.PDFLib;
@@ -255,7 +255,8 @@ async function pageFingerprints(bytes) {
     const all = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
     parts.reduce((at, part) => { all.set(part, at); return at + part.length; }, 0);
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', all));
-    return [page.getWidth(), page.getHeight(), page.getRotation().angle, ...hash].join();
+    const crop = page.getCropBox();
+    return [page.getWidth(), page.getHeight(), crop.x, crop.y, crop.width, crop.height, page.getRotation().angle, ...hash].join();
   }));
 }
 async function switchDoc(id, reload = false) {
@@ -334,10 +335,13 @@ async function openPdfFile(f, nativeFile) {
   // its notes come with it automatically.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
   const doc = dup || { id: uid('doc'), name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: inPdf !== undefined };
-  // Another version of the paper (pages added, removed or moved, say in Preview) replaces the
-  // library's pages and notes together, so every note stays on its page. Same pages: notes merge.
-  const otherVersion = Boolean(dup && dup.kind !== 'sample' && !await samePages(await loadDocBytes(dup.id), buf));
-  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision) || (!nativeFile && otherVersion);
+  // The file opened replaces the library's PDF: it may hold comments added in another app. If its pages
+  // differ (added, removed, moved or cropped, say in Preview), its notes replace the library's too, after
+  // asking, so every note stays on its page. Same pages: notes merge.
+  const stored = dup && await loadDocBytes(dup.id);
+  const differs = Boolean(dup && !sameBytes(stored, buf));
+  const otherVersion = Boolean(differs && dup.kind !== 'sample' && !await samePages(stored, buf));
+  const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision) || (!nativeFile && differs);
   const hasNotes = dup && state.annotations.some(a => docIdOf(a) === dup.id);
   if (reload && dup.diskRevision && hasNotes) {
     const accept = await confirmDialog('The PDF on disk has changed. Reload its saved notes and replace your local draft?', { okLabel: 'Reload PDF', cancelLabel: 'Keep draft' });
@@ -418,11 +422,14 @@ async function importSharedHTML(f) {
   const sha = inPdf?.documentId || bundle.sha || await sha256Hex(bytes);
   const name = bundle.name || (f.name || 'Shared paper').replace(/\.annotated\.html?$/i, '').replace(/\.html?$/i, '') + '.pdf';
   // Content-address dedupe: same paper already in the library → reuse it and merge, else add it.
-  // If its pages differ (added, removed or moved), the shared version replaces the library's pages and
-  // notes together, after asking when there is something to lose. A file the Mac app keeps the paper
-  // in stays as it is, and Save asks where to keep the shared version.
+  // The shared PDF replaces the library's (it may hold comments added in another app), except where the
+  // Mac app keeps the paper in a file with the same pages. If the pages differ (added, removed, moved or
+  // cropped), its notes replace the library's too, after asking when there is something to lose; a file
+  // the Mac app keeps the paper in stays as it is, and Save asks where to keep the shared version.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
-  const otherVersion = Boolean(dup) && !await samePages(await loadDocBytes(dup.id), bytes);
+  const stored = dup && await loadDocBytes(dup.id);
+  const differs = Boolean(dup && !sameBytes(stored, bytes));
+  const otherVersion = differs && !await samePages(stored, bytes);
   if (otherVersion && (dup.fileToken || state.annotations.some(a => docIdOf(a) === dup.id))) {
     const keep = dup.fileToken ? ' “' + dup.name + '” stays as it is on your Mac, and Save asks where to keep the shared version.'
       : ' To keep those, cancel and choose Save PDF with notes first.';
@@ -431,10 +438,11 @@ async function importSharedHTML(f) {
     delete dup.fileToken; delete dup.diskRevision;
   }
   const id = dup ? dup.id : uid('doc');
-  if (!dup || otherVersion) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); }
+  const replace = !dup || (differs && !dup.fileToken);
+  if (replace) { _docBytes[id] = bytes; idbPut('pdf:' + id, bytes); }
   if (!dup) state.docs.push({ id, name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: inPdf !== undefined });
   state.ui.libView = 'home'; save();
-  await switchDoc(id, otherVersion);
+  await switchDoc(id, Boolean(dup) && replace);
   let n = 0;
   if (bundle.notes && Array.isArray(bundle.notes.annotations)) n = applyNotesJSON(bundle.notes, id, { merge: !otherVersion });
   else if (otherVersion) applyNotesJSON({ annotations: [] }, id);
