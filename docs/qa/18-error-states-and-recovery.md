@@ -805,9 +805,9 @@ Section 10 covers what the server *sends*. This section covers what the user *se
 - **Pre:** A working AI setup. Then Settings → OpenRouter → **Router** model = `openai/not-a-router`. Save. (This breaks only the router call, leaving the main answer call healthy.)
 - **Steps:**
   1. On a note, send `interesting` → observe.
-  2. Send `why does this work?` → observe.
-  3. Send `draw the architecture` → observe.
-- **Expect:** `routeMessage` throws, the `catch` at `src/app.js:1641` takes over, and **no toast appears at all**. The keyword fallback then applies: `interesting` stays a personal note (no AI reply); `why does this work?` ends in `?` so it routes to `answer`; `draw the architecture` matches `isVisualRequest()` so it routes to `visual`.
+  2. Send `@ai why does this work?` → observe.
+  3. Send `@ai draw the architecture` → observe.
+- **Expect:** `routeMessage` throws, the `catch` at `src/app.js:1641` takes over, and **no toast appears at all**. `interesting` never reaches the router - it is a plain note, with no request at all. For the two `@ai` messages the keyword fallback applies: `why does this work?` is not a visual request, so it routes to `answer`; `draw the architecture` matches `isVisualRequest()` so it routes to `visual`.
 - **Watch:** The silence is correct — the router is an optimisation, not a feature. What to catch is the opposite: an error toast for a failed router (noise for something the user never asked for), or a router failure that swallows the message entirely so nothing at all happens.
 
 ### ERR-076 - Image generation failure degrades to the text diagram, silently

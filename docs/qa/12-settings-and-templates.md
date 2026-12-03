@@ -518,21 +518,22 @@
 ### SET-049 - Tools toggles: labels, initial state, and click behaviour
 **P0** * Functional * `src/app.js:2782-2785`, `src/app.js:2813`, `src/styles.css:168-172`
 
-- **Pre:** Fresh profile (`enableVisuals` and `enableWeb` both true — `src/app.js:61`, plus the one-time forced default at `src/app.js:88`).
+- **Pre:** Fresh profile (`enableVisuals` true and `enableWeb` false — `defaultState()` in `src/app.js`).
 - **Steps:**
   1. Read the "Tools" group and click each switch twice.
-- **Expect:** Label "Tools" above two rows: "Enable generated visuals" and "Allow external web search (changes provenance to “Used web search”)" — with curly quotes U+201C/U+201D. Both switches start blue with the knob right; a click slides the knob left and turns the track grey; a second click restores it.
+- **Expect:** Label "Tools" above two rows: "Enable generated visuals" and "Allow external web search (changes provenance to “Used web search”)" — with curly quotes U+201C/U+201D. "Enable generated visuals" starts blue with the knob right; "Allow external web search" starts grey with the knob left. A click flips a switch; a second click restores it.
 - **Watch:** The switch is a `<div class="sw">` with an inner `<i>` — clicking the knob itself must still toggle (the handler is on the container).
 
 ### SET-050 - Toggle state persists only on Save
 **P0** * State * `src/app.js:2837-2838`
 
-- **Pre:** Both toggles ON.
+- **Pre:** Both toggles ON and saved.
 - **Steps:**
   1. Toggle both OFF, click "Close", reopen Settings.
   2. Toggle both OFF again, click "Save", reopen Settings.
-- **Expect:** After step 1 both are ON again; after step 2 both are OFF and `settings.enableVisuals` / `settings.enableWeb` are `false` in Local Storage.
-- **Watch:** `migrateState()` at `src/app.js:88` force-enables both once, guarded by `_toolsDefaulted` — confirm that flag exists in stored state so a reload does not silently re-enable them.
+  3. Turn both ON again, Save, and reload the page.
+- **Expect:** After step 1 both are ON again; after step 2 both are OFF and `settings.enableVisuals` / `settings.enableWeb` are `false` in Local Storage. After step 3 both are still ON.
+- **Watch:** `migrateState()` runs two one-time defaults: `_toolsDefaulted` turns visuals on, and `_webOptIn` turns web search **off** for profiles saved before web search became opt-in. Confirm both flags exist in stored state, so a reload never silently flips a toggle the reader chose.
 
 ### SET-051 - Web search OFF removes the tool and flips the request flag
 **P0** * Functional * `src/app.js:1424 agentTools()`, `src/app.js:1247`, `src/app.js:1348 chipsFor()`
@@ -610,7 +611,7 @@
 - **Pre:** Settings → Templates, all five rows expanded.
 - **Steps:**
   1. Read each hint under its textarea.
-- **Expect:** Images & diagrams: "Decides whether a request becomes a diagram or an image, and how. The strict-JSON output contract is always enforced automatically, so you can safely reword the guidance." Diagram (text fallback): "Redraws a monospace/ASCII diagram when the visual planner returns an empty one." Web search: "System prompt for the web-search tool (used when “Allow external web search” is on)." Intent router: "A fast, cheap first-pass model decides whether a note message is a question for the AI, a request for a visual (image vs diagram), or a personal note — replacing the old keyword heuristics. Typing @ai always routes to the AI regardless."
+- **Expect:** Images & diagrams: "Decides whether a request becomes a diagram or an image, and how. The strict-JSON output contract is always enforced automatically, so you can safely reword the guidance." Diagram (text fallback): "Redraws a monospace/ASCII diagram when the visual planner returns an empty one." Web search: "System prompt for the web-search tool (used when “Allow external web search” is on)." Intent router: "A fast, cheap first-pass model decides whether an @ai or Ask AI message wants an answer or a visual (image vs diagram). Plain notes never reach it. If it calls a message a personal note, the AI answers anyway."
 - **Watch:** The Web search hint names the exact toggle label from SET-049 — the two must stay in sync.
 
 ### SET-059 - Default prompt text matches the shipped defaults

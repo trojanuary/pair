@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { _electron as electron } from 'playwright-core';
+import documents from '../documents.cjs';
+import updates from '../updates.cjs';
+import { review, setKey, externalReview } from './review.mjs';
+import { checkTextDragging } from './selection.mjs';
+import { PDFDocument } from 'pdf-lib';
+
+const desktop = fileURLToPath(new URL('../', import.meta.url));
+const fixture = path.join(desktop, 'dist/proof');
+const original = path.join(fixture, 'BERT.pdf');
+const renamed = path.join(fixture, 'Renamed paper.pdf');
+const phase = process.argv[2] || 'both';
+const answer = 'The result remains attached to this BERT passage.';
+const richAnswer = answer + ' The value is \\(x^2\\).';
+const question = 'How is this result supported in the desktop test?';
+const packed = process.env.PAIREDX_EXECUTABLE;
+const require = createRequire(import.meta.url);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+await fs.mkdir(fixture, { recursive: true });
+
+async function launch(test) {
+  const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'pairedx-app-'));
+  const log = path.join(profile, 'network-trace.json');
+  const checkingGitHub = phase === 'updates';
+  const resolver = checkingGitHub ? 'MAP * ~NOTFOUND, EXCLUDE api.github.com' : 'MAP * ~NOTFOUND';
+  const args = ['--user-data-dir=' + profile, '--log-net-log=' + log, '--host-resolver-rules=' + resolver];
+  if (process.platform === 'linux') args.push('--no-sandbox', '--disable-gpu');
+  if (!packed) args.unshift(path.join(desktop, 'dist/app'));
+  const app = await electron.launch({ executablePath: packed || require('electron'), args, timeout: 45000 });
+  try {
+    if (process.platform === 'linux') await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(20000);
+    page.on('pageerror', err => console.error('Reader error:', err.message));
+    await page.waitForFunction(() => document.getElementById('newBtn')?.title === 'Open PDF');
+    assert.equal(await page.locator('#pageTotal').innerText(), '/ 16');
+    try { await test(app, page); }
+    catch (error) { await page.screenshot({ path: path.join(fixture, 'failure.png') }).catch(() => {}); throw error; }
+  } finally {
+    await app.close();
+    try {
+      const trace = JSON.parse(await fs.readFile(log, 'utf8'));
+      const outbound = trace.events.filter(e => /^https?:/i.test(e.params?.url || ''));
+      const origins = [...new Set(outbound.map(e => new URL(e.params.url).origin))];
+      assert.deepEqual(origins, checkingGitHub ? ['https://api.github.com'] : [], 'Unexpected external request in Chromium network trace');
+    } finally { await fs.rm(profile, { recursive: true, force: true }); }
+  }
+}
+
+async function openFile(app, page, filename, hasText = true) {
+  if (process.platform === 'darwin' && packed) {
+    // Launch Services delivers the same open-file event as Finder's Open With.
+    execFileSync('/usr/bin/open', ['-a', path.resolve(packed, '../../..'), filename]);
+  } else {
+    await app.evaluate(({ dialog }, selected) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] });
+    }, filename);
+    await page.locator('#newBtn').click();
+  }
+  await page.locator('#toasts .toast').filter({ hasText: path.basename(filename) }).first().waitFor();
+  await page.waitForFunction(name => {
+    const state = JSON.parse(localStorage.getItem('srw_state_v1') || '{}');
+    return state.docs?.some(d => d.name === name && d.id === state.ui.activeDoc);
+  }, path.basename(filename));
+  if (hasText) await page.locator('#contPages .pg[data-page="1"] .textLayer span').first().waitFor();
+}
+
+async function write(app, page) {
+  const sample = await fs.readFile(path.join(desktop, '../../assets/sample-pdf.js'), 'utf8');
+  const encoded = sample.match(/^\s*window\.SAMPLE_PDF_B64\s*=\s*"([A-Za-z0-9+/=]+)"\s*;?\s*$/);
+  assert.ok(encoded, 'Bundled BERT PDF is available');
+  await fs.writeFile(original, Buffer.from(encoded[1], 'base64'));
+  await openFile(app, page, original);
+  // Replace only the upstream network response. The app still uses its own AI request path.
+  await setKey(app, page, 'write-test-key');
+  await app.evaluate(({ session }, reply) => {
+    session.fromPartition('pairedx-outbound').fetch = async (url, options) => {
+      if (url !== 'https://openrouter.ai/api/v1/chat/completions' || options.headers.Authorization !== 'Bearer write-test-key') throw new Error('Unexpected provider request');
+      const body = JSON.parse(options.body);
+      return Response.json({ choices: [{ message: { content: body.max_completion_tokens === 4220 ? '{"intent":"answer","tags":["evidence"]}' : reply } }] });
+    };
+  }, richAnswer);
+  await page.evaluate(() => {
+    const span = [...document.querySelectorAll('#contPages .pg[data-page="1"] .textLayer span')].find(el => el.firstChild?.textContent.includes('BERT'));
+    const node = span.firstChild, i = node.textContent.indexOf('BERT');
+    const range = document.createRange(); range.setStart(node, i); range.setEnd(node, i + 4);
+    getSelection().removeAllRanges(); getSelection().addRange(range);
+    span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.locator('#spAsk').click();
+  await page.locator('.card.sel .tc-input').fill(question);
+  await page.locator('.card.sel .tc-send').click();
+  await page.getByText(answer, { exact: false }).first().waitFor();
+  await page.locator('#toolShot').click();
+  const box = await page.locator('#contPages .pg[data-page="1"]').boundingBox();
+  const reader = await page.locator('#rdScroll').boundingBox();
+  const x = Math.max(box.x, reader.x) + 100, y = Math.max(box.y, reader.y) + 175;
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 145, y + 65, { steps: 8 }); await page.mouse.up();
+  await page.locator('.card.sel.k-shot').waitFor();
+  // Exercise Electron's native File > Save item and verify the public keyboard shortcut.
+  await app.evaluate(({ Menu }) => {
+    const save = Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Save');
+    if (save.accelerator !== 'CmdOrCtrl+S') throw new Error('Missing Save accelerator');
+    save.click();
+  });
+  for (let i = 0; i < 80; i++) {
+    const restored = await documents.readDocument(await fs.readFile(original));
+    if (restored.annotations?.length === 2) break;
+    if (i === 79) throw new Error('Save did not update the selected PDF');
+    await sleep(100);
+  }
+  const saved = await documents.readDocument(await fs.readFile(original));
+  const mark = saved.annotations.find(n => n.selected_text === 'BERT');
+  assert.equal(mark.page, 1);
+  assert.ok(mark.messages.some(m => m.text === question));
+  assert.ok(mark.messages.some(m => m.text === richAnswer));
+  assert.match(saved.annotations.find(n => n.source_type === 'screenshot').screenshot, /^data:image\/png;base64,/);
+  await page.screenshot({ path: path.join(fixture, 'saved.png') });
+  await checkScrolling(page);
+  await checkHTMLShare(app, page);
+}
+
+async function checkScrolling(page) {
+  const pin = page.locator('#contPages .pg[data-page="1"] .pin').first();
+  await pin.click();
+  const originalPin = await pin.elementHandle();
+  const scroller = page.locator('#rdScroll');
+  const bounds = await scroller.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  const distance = await page.locator('#contPages .pg[data-page="6"]').evaluate(pg =>
+    pg.getBoundingClientRect().top - document.getElementById('rdScroll').getBoundingClientRect().top - 12);
+  await page.mouse.wheel(0, Math.round(distance));
+  await page.waitForFunction(() => Number(document.getElementById('pageInput').value) === 6);
+  await page.locator('#contPages .pg[data-page="6"] .textLayer span').first().waitFor({ state: 'attached' });
+  await page.waitForFunction(() => !document.querySelector('#connectors path'));
+  assert.ok(await originalPin.evaluate(p => p.isConnected), 'Loading a page preserves existing annotation pins');
+  await page.mouse.wheel(0, -Math.ceil(await scroller.evaluate(el => el.scrollTop)));
+  await page.waitForFunction(() => Number(document.getElementById('pageInput').value) === 1);
+  await pin.click();
+  await page.locator('#connectors path').first().waitFor({ state: 'attached' });
+}
+
+async function checkHTMLShare(app, page) {
+  assert.equal(await page.locator('#btnShareHtml').count(), 0);
+  const file = path.join(fixture, 'Shared paper.html');
+  const savedPDF = await fs.readFile(original);
+  await app.evaluate(({ Menu, dialog }, destination) => {
+    const previous = dialog.showSaveDialog;
+    dialog.showSaveDialog = async (_window, options) => {
+      dialog.showSaveDialog = previous;
+      if (options.defaultPath !== 'BERT.annotated.html') throw new Error('Unexpected HTML export name');
+      return { canceled: false, filePath: destination };
+    };
+    const fileMenu = Menu.getApplicationMenu().items.find(item => item.label === 'File');
+    fileMenu.submenu.items.find(item => item.label === 'Share as HTML…').click();
+  }, file);
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved Shared paper.html' }).waitFor();
+  assert.deepEqual(await fs.readFile(original), savedPDF);
+
+  const [shared] = await Promise.all([
+    app.waitForEvent('window'),
+    app.evaluate(({ BrowserWindow }, filename) => {
+      const viewer = new BrowserWindow({ width: 1420, height: 920, webPreferences: { spellcheck: false } });
+      return viewer.loadFile(filename);
+    }, file),
+  ]);
+  await shared.locator('#roBanner').waitFor();
+  await shared.locator('#contPages .pg[data-page="1"] .textLayer span').first().waitFor();
+  assert.equal(await shared.locator('#pageTotal').innerText(), '/ 16');
+  assert.equal(await shared.locator('#notesList .card').count(), 2);
+  const highlight = shared.locator('#contPages .hl-rect.text').first();
+  assert.notEqual(await highlight.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)');
+  await shared.locator('.card.k-ai').click();
+  await shared.getByText(question, { exact: false }).first().waitFor();
+  await shared.getByText(answer, { exact: false }).first().waitFor();
+  await shared.locator('.card.sel mjx-container svg').first().waitFor();
+  await shared.locator('.card.k-shot').click();
+  await shared.locator('.card.sel img[src^="data:image/"]').first().waitFor();
+}
+async function read(app, page) {
+  await fs.copyFile(original, renamed);
+  await openFile(app, page, renamed);
+  const cards = page.locator('#notesList .card');
+  await page.waitForFunction(() => document.querySelectorAll('#notesList .card').length === 2);
+  assert.equal(await cards.count(), 2);
+  await page.locator('#notesList .card.k-ai').click();
+  await page.getByText(answer, { exact: false }).first().waitFor();
+  await page.getByText(question, { exact: false }).first().waitFor();
+  await page.locator('.card.sel mjx-container svg').first().waitFor();
+  await page.locator('#notesList .card.k-shot').click();
+  await page.locator('.card.sel img[src^="data:image/"]').first().waitFor();
+  const before = await documents.readDocument(await fs.readFile(renamed));
+  await page.locator('#btnSaveNotes').click();
+  await page.waitForFunction(() => document.querySelector('#btnSaveNotes')?.classList.contains('saved'));
+  const after = await documents.readDocument(await fs.readFile(renamed));
+  assert.equal(after.documentId, before.documentId);
+  assert.deepEqual(after.annotations.map(a => a.id), before.annotations.map(a => a.id));
+  await page.screenshot({ path: path.join(fixture, 'reopened.png') });
+  await checkOfflineOCR(app, page);
+}
+
+async function checkOfflineOCR(app, page) {
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1100; canvas.height = 230;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'black'; ctx.font = 'bold 64px sans-serif';
+    ctx.fillText('OFFLINE READER', 60, 140);
+    return canvas.toDataURL('image/png');
+  });
+  const pdf = await PDFDocument.create();
+  const sheet = pdf.addPage([550, 115]);
+  sheet.drawImage(await pdf.embedPng(image), { x: 0, y: 0, width: 550, height: 115 });
+  const scanned = path.join(fixture, 'scanned.pdf');
+  await fs.writeFile(scanned, await pdf.save());
+  await openFile(app, page, scanned, false);
+  await page.locator('#ocrRun').click();
+  await page.waitForFunction(() => /OFFLINE\s*READER/i.test(document.querySelector('#contPages .textLayer')?.textContent), null, { timeout: 45000 });
+}
+
+async function checkPublishedUpdate(app) {
+  const message = await app.evaluate(({ dialog, Menu }) => new Promise(resolve => {
+    dialog.showMessageBox = async options => { resolve(options.message); return { response: 1 }; };
+    Menu.getApplicationMenu().getMenuItemById('check-updates').click();
+  }));
+  // Until the first build from main is released the feed is empty; afterwards a newer build is offered.
+  assert.match(message, /PairedX is up to date|PairedX build [0-9]+ is available|no downloadable build for this Mac yet/);
+  console.log('The native update menu reached the public GitHub releases:', message);
+  for (const arch of ['arm64', 'x64']) {
+    const available = await updates.latestBuild(fetch, { number: 0 }, arch);
+    if (!available.number) { console.log('No ' + arch + ' release is published yet.'); continue; }
+    assert.equal(available.url, 'https://github.com/trojanuary/pair/releases/download/mac-build-' + available.number + '/PairedX-mac-' + arch + '.zip');
+    console.log('An older ' + arch + ' installation found published build ' + available.number + '.');
+  }
+}
+
+if (!['write', 'read', 'both', 'review', 'external', 'updates', 'selection'].includes(phase)) throw new Error('Unknown app test phase');
+if (['write', 'both', 'selection'].includes(phase)) await launch((app, page) => checkTextDragging(app, page, fixture, openFile));
+if (phase === 'write' || phase === 'both') await launch(write);
+if (phase === 'read' || phase === 'both') await launch(read);
+if (phase === 'review') await launch((app, page) => review(app, page, { fixture, original, openFile }));
+if (phase === 'updates') await launch(checkPublishedUpdate);
+if (phase === 'external') await launch((app, page) => externalReview(app, page, { fixture, openFile }));
+console.log('Electron reader check passed (' + phase + ').');

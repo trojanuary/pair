@@ -2,14 +2,16 @@
 
 > **Not another chat‑with‑your‑PDF.** An AI reading workspace that stays **pinned to the source**: every highlight, note, screenshot, and answer anchors to the exact spot it came from, so nothing floats free of its evidence. Your PDF never leaves your machine, you bring your own model, and your notes are a portable file you own — open‑source and self‑hostable (AGPL).
 
-**▶ Try it now: [pairedx.com](https://pairedx.com)** — no signup, no install. Hit **Open app** to load the bundled *BERT* sample paper (Devlin et al., 2019, [CC BY 4.0](https://aclanthology.org/N19-1423/)), or drop in your own PDF. · **[See every feature →](https://pairedx.com/features.html)**
+**▶ Try the web app: [pairedx.com](https://pairedx.com)** — no signup, no install. Hit **Open app** to load the bundled *BERT* sample paper (Devlin et al., 2019, [CC BY 4.0](https://aclanthology.org/N19-1423/)), or drop in your own PDF. · **[See every feature →](https://pairedx.com/features.html)**
+
+**PairedX for Mac** is available for Apple silicon and Intel. Read and annotate offline, and save your notes directly in the PDF. [Mac setup and downloads](#pairedx-for-mac)
 
 <div align="center"><a href="https://pairedx.com/app"><img src="docs/screenshots/pairedx-walkthrough.gif" alt="PairedX walkthrough — highlight a passage, ask the AI, and the answer stays pinned to the source with a connector line" width="740"></a></div>
 
 <div align="center"><sub>▶ <b><a href="https://pairedx.com">Watch the full walkthrough</a></b> — highlight → ask → source-pinned answer</sub></div>
 
 - <a href="#what-it-is">What it is</a> · <a href="#why-its-different">Why it's different</a>
-- <a href="#using-the-app">Using the app</a> · <a href="#configure-the-ai">Configure the AI</a>
+- <a href="#using-the-app">Using the app</a> · <a href="#pairedx-for-mac">PairedX for Mac</a> · <a href="#configure-the-ai">Configure the AI</a>
 - <a href="#deploy-your-own-vercel"><b>Deploy your own →</b></a>
 - <a href="#run-locally"><b>Run locally →</b></a>
 - <a href="#how-it-works-codebase">How it works</a>
@@ -19,18 +21,18 @@
 
 ## What it is
 
-A single-user, in-browser reading workspace for papers and reports. Open a PDF, highlight text or screenshot a figure, and ask an AI about it — the answer is saved as a note **linked to that exact passage or region**, with a visible connector back to the page. Everything lives in your browser (and, optionally, in a portable `.notes.json` next to your PDF).
+PairedX is a reading workspace for papers and reports, available in a browser and as a Mac app. Open a PDF, highlight text or capture a figure, and ask an AI about it. The answer stays **linked to that exact passage or region**. The web reader keeps a local library and can export notes as `.notes.json`. The Mac app saves the notes inside the PDF.
 
-- **Source-linked notes** — highlights, comments, screenshots, and AI answers all pin to their location in the document.
+- **Source-linked notes** — highlights, comments, screenshots, and AI answers all pin to their location in the document. When you drag through a bullet indent or past a line ending, the selection follows the nearest line of text.
 - **A tool-using AI agent** — for questions it needs more context for, the AI can read other pages, search the whole document, pull the outline, and generate diagrams/images — you can watch every step under *“Show the agent’s work.”*
 - **Renders math & code** — LaTeX (`\( … \)`, `\[ … \]`, `$$ … $$`) is typeset with MathJax; fenced code blocks render as code.
 - **Screenshots of figures** — box any figure/equation and ask about it directly.
 - **Share a whole annotated paper** — export the document + notes as one self-contained `.html` that opens anywhere (read-only) and re-opens in PairedX to keep editing.
 - **Notes re-attach by content** — a PDF is identified by the SHA-256 of its bytes, so the same paper opened under a different name, folder, or machine picks its notes back up automatically.
 - **Continuous or single-page** reading, with find-in-document, filters, and tags.
-- **Scanned PDFs get OCR'd on-device** — an image-only PDF is auto-detected; one tap runs OCR **entirely in your browser** (nothing uploaded) and rebuilds a real text layer, so find, highlights, and the AI work like a normal text PDF. Results cache, so it runs once.
-- **Bring your own model** — OpenRouter (default) or any OpenAI-compatible endpoint. Your key is stored only in your browser.
-- **Portable storage** — notes stay in the browser and can auto-save to a folder as `<doc>.notes.json` (Chrome/Edge), so they travel with the PDF (great for Drive folders and other machines). Export/Import works in any browser.
+- **Scanned PDFs get OCR'd on-device** — an image-only PDF is auto-detected; one tap runs OCR **on your device** (nothing uploaded) and rebuilds a real text layer, so find, highlights, and the AI work like a normal text PDF. Results cache, so it runs once.
+- **Bring your own model** — OpenRouter (default) or any OpenAI-compatible endpoint. The website stores your personal key in the browser. The Mac app encrypts saved keys using the macOS Keychain.
+- **Portable web notes** — notes stay in the browser and can auto-save to a folder as `<doc>.notes.json` (Chrome/Edge), so they travel with the PDF (great for Drive folders and other machines). Export/Import works in any browser.
 - **Fully customizable prompts** — edit every system prompt and even the agent’s tool descriptions in **Settings → Templates**, and export/import them as JSON.
 
 ## Every note stays linked to its source
@@ -43,7 +45,7 @@ A connector line ties each note in the side panel to the exact spot it came from
 
 ## Scanned PDFs read like real text — on your device
 
-Open an image-only PDF and PairedX notices there's no selectable text, then offers **one-tap OCR that runs entirely in your browser** (via Tesseract) — your file is never uploaded. It rebuilds a real, positioned text layer, so **find, highlights, source-anchored notes, and the AI all work like a normal PDF**. Results are cached (keyed by the file's SHA-256), so a document is OCR'd once.
+Open an image-only PDF and PairedX notices there's no selectable text, then offers **one-tap OCR on your device** using Tesseract. The Mac app bundles English OCR for offline use. It rebuilds a real, positioned text layer, so **find, highlights, source-anchored notes, and the AI all work like a normal PDF**. Results are cached (keyed by the file's SHA-256), so a document is OCR'd once.
 
 <div align="center"><img src="docs/screenshots/feat-ocr-banner.framed.png" alt="PairedX detecting a scanned PDF and offering one-tap on-device OCR" width="720"></div>
 
@@ -67,7 +69,7 @@ Any one of these exists somewhere — having them **together** is the wedge. (We
 
 ## Using the app
 
-**1. Open a document.** The sample paper loads automatically; use **New** (left sidebar) to open your own PDF. It’s cached in your browser — nothing is uploaded to a server.
+**1. Open a document.** The sample paper loads automatically. Choose **New** in the web sidebar or **File → Open PDF…** on Mac to read your own paper.
 
 **2. Pick a tool** (top toolbar):
 
@@ -76,11 +78,27 @@ Any one of these exists somewhere — having them **together** is the wedge. (We
 - **Comment** — click anywhere on the page to drop a point comment.
 - **Screenshot** — box a figure or equation to capture it (works in single-page and continuous scroll).
 
-**3. Ask the AI.** In any note, type a question (or just `@ai`) and send. The answer renders with math/code and stays linked to the source; open **“Show the agent’s work”** to see which tools it used.
+**3. Ask the AI.** Select a passage and choose **Ask AI**, use the document question box, or type `@ai` in a note. The answer renders with math and code and stays linked to the source. Open **“Show the agent’s work”** to see which tools it used.
 
 <div align="center"><img src="docs/screenshots/05-ai-answer.framed.png" alt="A source-linked AI answer with rendered LaTeX and a provenance panel" width="410"></div>
 
-**4. Save / move your notes.** In **Settings → Storage**, optionally choose a folder to auto-save a portable `<doc>.notes.json` next to your PDF, or export/import notes as JSON.
+**4. Save your notes.** In the web reader, use **Settings → Storage** to choose a notes folder in a supported browser, or export and import notes as JSON. On Mac, choose **File → Save** (⌘S) to write the annotations into your PDF.
+
+## PairedX for Mac
+
+Open the [latest Mac release](https://github.com/trojanuary/pair/releases/latest) and download **PairedX-mac-arm64.zip** for an Apple silicon (M-series) Mac or **PairedX-mac-x64.zip** for Intel. **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the ZIP, then move **PairedX** to **Applications**.
+
+**The first time you open it**, macOS blocks it, because the app is not yet signed with an Apple Developer ID. Click **Done**, then open **Apple menu → System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the PairedX message. Enter your Mac password and confirm with **Open Anyway**. You need to do this once for each new download, within about an hour of the first attempt. See [Apple’s guide](https://support.apple.com/102445).
+
+Reading, highlighting, screenshots, English OCR and saving work offline. To use AI, enter your own OpenRouter key in **PairedX → Settings… → AI & Tools**. You can also configure a compatible provider. The Mac app sends AI requests directly to the provider you choose. **PairedX → Check for Updates…** checks the releases on GitHub on demand.
+
+### Find your notes in Apple Preview
+
+1. In PairedX, choose **File → Save** (⌘S), or **File → Save As…** (⇧⌘S) to keep an annotated copy.
+2. Open that saved PDF in Preview and choose **View → Highlights and Notes**. Select an entry in the sidebar to jump to its page. A PDF can open on its title page with thumbnails or the table of contents showing.
+3. For a figure discussion, click the sticky note beside its rectangle. If the PDF was saved by an older Mac build, use **Save As…** in the current app to add the figure sticky to a new copy.
+
+The PDF carries the plain-text comments that other readers can display. Reopen it in PairedX for the captured images and formatted threads. **File → Share as HTML…** creates a read-only browser copy. [Mac guide](desktop/macos/README.md) · [Apple’s Preview guide](https://support.apple.com/guide/preview/add-notes-and-speech-bubbles-to-a-pdf-prvw7450efd7/mac)
 
 ## Configure the AI
 
@@ -147,6 +165,7 @@ vendor/
 assets/
   sample-pdf.js       # the bundled sample paper (base64)
   sample-notes.js     # the bundled sample notes
+desktop/macos/        # Electron app, native PDF saving, Mac packaging and tests
 api/
   ai.js               # serverless proxy: text/vision + one tool-calling agent step
   ai-image.js         # serverless proxy: image generation
@@ -160,18 +179,20 @@ make_sample_pdf.py    # generates the sample paper
 
 ## Privacy & keys
 
-- **We never see your PDF.** Your documents and notes live in your browser (and any folder you choose) — the app has no backend database and never uploads your file.
-- **AI questions go to your model provider.** When you ask the AI, your question *plus the passage or figure you selected* is sent through the app’s `/api` proxy to your chosen model (OpenRouter by default) to generate the answer. The proxy doesn’t store it; the provider processes it under its own policy — on OpenRouter you can tighten data retention in your account settings.
-- **Keys** you enter stay in `localStorage` and are sent per-request as an override — never persisted server-side, never exposed to other users.
-- **Analytics:** privacy-friendly, cookieless page analytics (Vercel Web Analytics) — no accounts, no tracking cookies, no personal data, no access to your notes or prompts.
+- **Your library stays local.** The web reader stores papers and notes in your browser and any notes folder you choose. The Mac app keeps a local working copy and writes annotations into the PDF when you save.
+- **Notes stay local until you ask the AI.** Plain notes never leave your device, even ones phrased as questions. Only **Ask AI**, the document question box, a screenshot capture, or an `@ai` mention sends your question *plus the passage or figure you selected* to your model provider. For a harder question the agent may also send text from other pages. The website uses its `/api` proxy, which doesn't store requests. The Mac app connects directly to your provider with your own key. The provider processes requests under its own policy — on OpenRouter you can tighten data retention in your account settings.
+- **Web search is off by default.** Turn on **Settings → AI & Tools → Allow external web search** to let the model search the web while it answers.
+- **Personal keys** stay in browser storage on the web and are sent per request as an override. On Mac, the macOS Keychain protects the encrypted keys. Exported PDFs and shared HTML omit provider keys.
+- **Website analytics** use cookieless Vercel Web Analytics. The Mac reader runs offline until you request AI or check GitHub for updates.
 
 ## Security
 
-PairedX is local-first and single-user — there's no account system, no server-side database, and no user data sitting on a server to breach. The two places that handle untrusted input are hardened:
+PairedX is local-first and single-user — there's no account system, no server-side database, and no user data sitting on a server to breach. The three places that handle untrusted input are hardened:
 
 - **The AI proxy can't be turned into an SSRF vector or leak the server key.** The serverless functions in `api/` only call **OpenRouter** or an **allowlist of known OpenAI-compatible providers** (OpenAI, Groq, Together, Mistral, DeepInfra, Fireworks, Perplexity, xAI, DeepSeek, Google Gemini). Unknown providers are rejected, and the "OpenAI-compatible" option is bring-your-own-key — the shared demo key is never paired with a caller-supplied URL — so the proxy can't be pointed at an internal/private host or made to forward the server's key. Outbound calls are HTTPS-only, don't follow redirects, and time out. Self-hosters can allow any endpoint — including a local model — with `ALLOW_PRIVATE_ENDPOINTS=1`.
 - **Shared files are sanitized on import.** A `.notes.json` or a shared `.annotated.html` can come from anyone, so every imported note is validated before it renders: ids are constrained to a safe character set (they end up in HTML attributes and CSS selectors), and images may only be `data:` rasters (PNG/JPEG/WebP/GIF — never SVG) or `https:` URLs — nothing else reaches an `<img src>`. All note text is HTML-escaped at render. Together this stops a malicious shared file from executing script in your browser or reading your saved key.
-- **Your API key never leaves your browser at rest.** It lives in `localStorage`, is sent per request as an override, and is **never** stored on the server or written into exported/shared files.
+- **A PDF can't run code in the page.** PDF.js renders with `isEvalSupported: false`, which closes the font flaw in PDF.js 3.x ([CVE-2024-4367](https://nvd.nist.gov/vuln/detail/CVE-2024-4367)). As a second layer, `vercel.json` serves the app with a Content-Security-Policy that blocks `eval` and only loads scripts from the site itself plus the MathJax and OCR CDNs. If you host the static files elsewhere, copy that header to your server.
+- **Web API keys** are kept in the browser’s `localStorage` and sent per request as an override. The proxy does not persist keys, and exports omit them.
 
 **Reporting a vulnerability.** Please report suspected security issues privately — use **Report a vulnerability** under the repository's *Security* tab — rather than opening a public issue.
 
