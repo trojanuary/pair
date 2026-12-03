@@ -225,7 +225,7 @@
 - **Steps:**
   1. Set the width to 700px. Note which nav buttons are visible.
   2. Drag down to 680px, then to 360px.
-- **Expect:** At 700px: `"Download for macOS"` + `"Enter the web app"`. At 680px and below: only `"Enter the web app"`; there is no icon-only stand-in. At 360px the button still ends inside the 20px side padding, on one line, and the nav stays 68px tall. The Mac download remains available in the CTA band (LAND-107).
+- **Expect:** At 700px: `"Download for macOS"` + `"Enter the web app"`. At 680px and below: only `"Enter the web app"`; there is no icon-only stand-in. At 360px the button still ends inside the 20px side padding, on one line, and the nav stays 68px tall. At 360px and below its arrow is hidden, and at 320px it still ends inside the 20px side padding. The Mac download remains available in the CTA band (LAND-107).
 - **Watch:** The primary button overflowing the right edge at 360px (it needs the 16px nav gap set at ≤680px).
 
 ### LAND-020 - Nav button keyboard focus ring

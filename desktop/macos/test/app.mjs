@@ -286,6 +286,40 @@ async function webNotes(app, page) {
   assert.deepEqual(saved.annotations.map(a => a.id).sort(), paper.annotations.map(a => a.id).sort());
 }
 
+// A shared .html of a later version of a paper this Mac keeps in a file: a page was added, with a note
+// on it. It opens as a separate copy with its own pages, and saves to a new file.
+async function revisedHTML(app, page) {
+  const kept = path.join(fixture, 'Kept on this Mac.pdf'), revised = path.join(fixture, 'Revised paper.html');
+  await fs.copyFile(original, kept);
+  const html = await fs.readFile(path.join(fixture, 'Shared paper.html'), 'utf8');
+  const start = html.indexOf('window.__PAIR_BUNDLE__=') + 'window.__PAIR_BUNDLE__='.length, end = html.indexOf(';</script>', start);
+  const bundle = JSON.parse(html.slice(start, end));
+  const longer = await PDFDocument.load(await samplePDF());
+  longer.addPage();
+  bundle.pdfB64 = Buffer.from(await longer.save()).toString('base64');
+  const now = new Date().toISOString();
+  bundle.notes.annotations.push({ id: 'ann_added_page', page: 17, source_type: 'text', selected_text: 'An added page',
+    rects: [{ x: 0.1, y: 0.1, w: 0.3, h: 0.03 }], created_at: now, updated_at: now,
+    messages: [{ id: 'm_added_page', actor: 'you', type: 'comment', text: 'On the added page', created_at: now }] });
+  await fs.writeFile(revised, html.slice(0, start) + JSON.stringify(bundle).replace(/</g, '\\u003c') + html.slice(end));
+
+  await trashSample(page);
+  await chooseFiles(app, [kept]);
+  await page.waitForFunction(() => document.querySelectorAll('#notesList .card').length === 2);
+  await chooseFiles(app, [revised]);
+  await page.locator('#toasts .toast').filter({ hasText: 'opened as a separate copy' }).waitFor();
+  await page.waitForFunction(() => document.getElementById('pageTotal').textContent === '/ 17');
+  assert.equal(await page.locator('#notesList .card').count(), 3);
+  const copy = path.join(fixture, 'Shared copy.pdf');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, copy);
+  await page.locator('#btnSavePdf').dispatchEvent('click');
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved Shared copy.pdf' }).waitFor();
+  const saved = await documents.readDocument(await fs.readFile(copy));
+  assert.equal(saved.annotations.length, 3);
+  assert.equal((await PDFDocument.load(saved.bytes)).getPageCount(), 17);
+  assert.equal((await documents.readDocument(await fs.readFile(kept))).annotations.length, 2);   // the kept file is untouched
+}
+
 async function checkPublishedUpdate(app) {
   const message = await app.evaluate(({ dialog, Menu }) => new Promise(resolve => {
     dialog.showMessageBox = async options => { resolve(options.message); return { response: 1 }; };
@@ -306,7 +340,7 @@ if (!['write', 'read', 'both', 'web', 'review', 'external', 'updates', 'selectio
 if (['write', 'both', 'selection'].includes(phase)) await launch((app, page) => checkTextDragging(app, page, fixture, openFile));
 if (phase === 'write' || phase === 'both') await launch(write);
 if (phase === 'read' || phase === 'both') await launch(read);
-if (phase === 'web' || phase === 'both') { await launch(sharedHTML); await launch(webNotes); }
+if (phase === 'web' || phase === 'both') { await launch(sharedHTML); await launch(webNotes); await launch(revisedHTML); }
 if (phase === 'review') await launch((app, page) => review(app, page, { fixture, original, openFile }));
 if (phase === 'updates') await launch(checkPublishedUpdate);
 if (phase === 'external') await launch((app, page) => externalReview(app, page, { fixture, openFile }));

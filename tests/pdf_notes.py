@@ -147,6 +147,12 @@ def upgrade_old_library(browser, url, base, pdf, documentId):
     """A library from the previous website version holds a Mac-saved PDF whose notes it never read."""
     page = new_page(browser, url)
     page.evaluate(OLD_LIBRARY, base64.b64encode(pdf).decode())
+    # The first read fails (say, offline). The entry stays unread, so the next visit reads it.
+    page.route("**/vendor/pdf-lib.min.js", lambda route: route.abort())
+    page.reload()
+    expect(page.locator("#toasts .toast").filter(has_text="Could not read the notes saved in this PDF")).to_be_visible(timeout=25000)
+    page.wait_for_timeout(1000)   # let the website save its library: it saves 250 ms after a change
+    page.unroute("**/vendor/pdf-lib.min.js")
     page.reload()
     expect(page.locator("#notesList .card")).to_have_count(2, timeout=25000)
     expect(page.locator("#notesList")).to_contain_text("Written on the Mac")

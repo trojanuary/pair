@@ -342,6 +342,11 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
   .foot .wrap{gap:16px}
   .flinks{margin-left:0}
 }
+/* The narrowest phones: drop the arrow so "Enter the web app" stays on screen. */
+@media (max-width:360px){
+  .nav-cta .px-btn--primary{padding-inline:12px}
+  .nav-cta .px-btn--primary .px-i{display:none}
+}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *{animation:none!important}
