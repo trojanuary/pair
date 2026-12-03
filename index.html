@@ -144,6 +144,11 @@ strong{color:var(--ink-strong);font-weight:var(--weight-semibold)}
 .nlinks a:hover{color:var(--ink-strong);text-decoration:none}
 .nav-cta{margin-left:auto;display:flex;gap:10px;align-items:center}
 .nav-cta .px-btn{border-radius:var(--radius-lg)}
+/* icon-only GitHub link — stands in for “Clone from GitHub” where the full button doesn't fit.
+   align-self:stretch matches its height to the tallest sibling rather than letting padding:0
+   collapse it to the glyph. */
+.nav-cta .iconly{display:none;padding:0;width:40px;align-self:stretch}
+.nav-cta .iconly .px-i{font-size:20px}
 
 /* -------------------------------- hero --------------------------------- */
 .hero{position:relative;padding:62px 0 8px}
@@ -281,7 +286,8 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
 .ctapanel h2{position:relative;color:#FCFDFC;margin:0}
 .cta-right{position:relative}
 .cta-right p{margin:0 0 30px;font-size:var(--text-md);line-height:1.65;color:var(--teal-200);max-width:27rem}
-.cta-actions{display:flex;gap:12px;flex-wrap:wrap}
+/* Two buttons to a row, so the third ("Clone from GitHub") wraps below instead of widening the column. */
+.cta-actions{display:flex;gap:12px;flex-wrap:wrap;max-width:480px}
 /* above the panel's ::after glass rim, or the rim washes over them */
 .cta-actions .px-btn{position:relative;z-index:1;border-radius:var(--radius-lg)}
 .cta-actions .px-btn--onDarkGhost{border-color:rgba(255,255,255,.34);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
@@ -323,8 +329,13 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
   .shot{margin:0 auto}
   .ctapanel{padding:44px 36px;gap:28px}
 }
-/* 960, not 900: below it the links and both nav buttons no longer fit */
-@media (max-width:960px){
+/* Below this width "Clone from GitHub" no longer fits beside the other two buttons: the icon stands in. */
+@media (max-width:1180px){
+  .nav-cta .full{display:none}
+  .nav-cta .iconly{display:inline-flex}
+}
+/* Below this the links and the nav buttons no longer fit */
+@media (max-width:1000px){
   .nlinks{display:none}
 }
 @media (max-width:680px){
@@ -341,6 +352,10 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
   .nav-cta .mac-dl{display:none}
   .foot .wrap{gap:16px}
   .flinks{margin-left:0}
+}
+/* Phones: no room for the GitHub icon beside "Enter the web app"; the footer links to GitHub. */
+@media (max-width:420px){
+  .nav-cta .iconly{display:none}
 }
 /* The narrowest phones: drop the arrow so "Enter the web app" stays on screen. */
 @media (max-width:360px){
@@ -389,6 +404,8 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
       <a href="#privacy">Privacy</a>
     </nav>
     <div class="nav-cta">
+      <a class="px-btn px-btn--secondary px-btn--md full" href="https://github.com/trojanuary/pair" target="_blank" rel="noopener noreferrer"><svg class="px-i" aria-hidden="true"><use href="#i-git-fork"></use></svg>Clone from GitHub</a>
+      <a class="px-btn px-btn--secondary px-btn--md iconly" href="https://github.com/trojanuary/pair" target="_blank" rel="noopener noreferrer" aria-label="Clone from GitHub"><svg class="px-i" aria-hidden="true"><use href="#i-github-logo"></use></svg></a>
       <a class="px-btn px-btn--secondary px-btn--md mac-dl" href="https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg"><svg class="px-i" aria-hidden="true"><use href="#i-download-simple"></use></svg>Download for macOS</a>
       <a class="px-btn px-btn--primary px-btn--md" href="/app.html">Enter the web app<svg class="px-i" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
     </div>
@@ -648,6 +665,7 @@ table.cmp sup,.cmp-note sup{font-size:var(--text-2xs);color:var(--text-soft)}
           <div class="cta-actions">
             <a class="px-btn px-btn--onDark px-btn--lg" href="/app.html">Enter the web app<svg class="px-i" aria-hidden="true"><use href="#i-arrow-right"></use></svg></a>
             <a class="px-btn px-btn--onDarkGhost px-btn--lg" href="https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg"><svg class="px-i" aria-hidden="true"><use href="#i-download-simple"></use></svg>Download for macOS</a>
+            <a class="px-btn px-btn--onDarkGhost px-btn--lg" href="https://github.com/trojanuary/pair" target="_blank" rel="noopener noreferrer"><svg class="px-i" aria-hidden="true"><use href="#i-git-fork"></use></svg>Clone from GitHub</a>
           </div>
           <p class="cta-note">Intel Mac? <a href="https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg">Download the Intel version</a>.<br>First launch: <a href="https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time" target="_blank" rel="noopener noreferrer">allow it in Privacy&nbsp;&amp;&nbsp;Security</a>.</p>
         </div>
