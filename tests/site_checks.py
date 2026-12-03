@@ -257,12 +257,12 @@ def check_selection(driver):
 
 def check_find(driver):
     driver.find_element(By.ID, "btnSearch").click()
-    time.sleep(0.3)
-    driver.switch_to.active_element.send_keys("Transformer" + Keys.ENTER)
+    query = driver.find_element(By.ID, "findInput")
+    query.send_keys("Transformer")
+    # The search reads every page's text, so it can take a moment on a slow machine.
+    wait_for(driver, "return document.querySelectorAll('#rdScroll mark').length > 0", 15)
+    query.send_keys(Keys.ENTER)  # the next match scrolls into view inside the reader
     time.sleep(0.5)
-    driver.switch_to.active_element.send_keys(Keys.ENTER)
-    time.sleep(0.5)
-    assert driver.execute_script("return document.querySelectorAll('.find-hit, mark').length") > 0, "find showed no matches"
 
 
 def main():
