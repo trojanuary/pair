@@ -166,7 +166,7 @@
 ### LAND-013 - Nav link "Features"
 **P1** * Functional * `index.html:219`
 
-- **Pre:** Desktop viewport >960px (the `.nlinks` row is hidden below that).
+- **Pre:** Desktop viewport >1000px (the `.nlinks` row is hidden below that).
 - **Steps:**
   1. Hover the first nav link, then click it.
 - **Expect:** Label is exactly `"Features"`. Hover transitions its colour from `var(--ink-2)` (#6E655A) to `var(--ink)` (#191510) over 0.2s. Click navigates **in the same tab** to `/features.html` (no `target="_blank"`), and that page loads with a 200.
@@ -175,17 +175,17 @@
 ### LAND-014 - Nav link "Docs" → GitHub readme
 **P1** * Functional * `index.html:220`
 
-- **Pre:** Desktop viewport >960px.
+- **Pre:** Desktop viewport >1000px.
 - **Steps:**
   1. Click `"Docs"`.
   2. Return and inspect the anchor attributes.
 - **Expect:** Opens `https://github.com/trojanuary/pair#readme` in a **new tab**, and lands scrolled to the README section of the repo page. Attributes are `target="_blank" rel="noopener noreferrer"`.
-- **Watch:** A missing `rel="noopener noreferrer"` on any new-tab link — all 8 `target="_blank"` links on this page must carry it.
+- **Watch:** A missing `rel="noopener noreferrer"` on any new-tab link — all 11 `target="_blank"` links on this page must carry it.
 
 ### LAND-015 - Nav link "GitHub"
 **P1** * Functional * `index.html:221`
 
-- **Pre:** Desktop viewport >960px.
+- **Pre:** Desktop viewport >1000px.
 - **Steps:**
   1. Click `"GitHub"`.
 - **Expect:** Label `"GitHub"`; opens `https://github.com/trojanuary/pair` in a new tab, repo root, 200.
@@ -194,7 +194,7 @@
 ### LAND-016 - Nav link "Privacy" jumps to the chip band
 **P1** * Functional * `index.html:222,330`
 
-- **Pre:** Desktop viewport >960px, scrolled to the top.
+- **Pre:** Desktop viewport >1000px, scrolled to the top.
 - **Steps:**
   1. Click `"Privacy"`.
 - **Expect:** Smooth-scrolls (`html{scroll-behavior:smooth}`, `index.html:27`) down to `<section class="priv" id="privacy">` — the four-chip band starting with `"Open-source and free"`. The URL becomes `/#privacy`.
@@ -207,7 +207,7 @@
 - **Steps:**
   1. Hover the secondary button (download icon), then click it.
 - **Expect:** Label is exactly `"Download for macOS"`. Clicking downloads `PairedX-mac-arm64.dmg` (the Apple silicon build) from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg`; GitHub redirects that URL to the newest release's file. No new tab opens (`target` is not set).
-- **Watch:** The link pointing at the releases page or at a fixed release tag instead of `/releases/latest/download/`, and the button text wrapping and growing the 68px nav at ~681–960px.
+- **Watch:** The link pointing at the releases page or at a fixed release tag instead of `/releases/latest/download/`, and the button text wrapping and growing the 68px nav at ~681–1000px.
 
 ### LAND-018 - Nav CTA "Enter the web app"
 **P0** * Functional * `index.html:388` (`.px-btn--primary`)
@@ -218,14 +218,14 @@
 - **Expect:** Label is exactly `"Enter the web app"` (sentence case), followed by a right-arrow icon. Solid `var(--blue)` (#2555F5) with a blue glow shadow. On hover it darkens to `var(--blue-2)` (#1B44D6) and lifts 1px. Click navigates **in the same tab** to `/app.html`, which boots the reading workspace.
 - **Watch:** This is the primary conversion path — if `/app.html` 404s or the app shell throws on boot, this is a release blocker. Also verify it is never `target="_blank"`.
 
-### LAND-019 - Mac download leaves the nav at 680px and below
-**P1** * Visual * `index.html:341` (`.nav-cta .mac-dl{display:none}`)
+### LAND-019 - Nav buttons give way as the window narrows
+**P1** * Visual * `index.html` (`.nav-cta .full`, `.iconly`, `.mac-dl` media queries)
 
 - **Pre:** DevTools responsive mode.
 - **Steps:**
-  1. Set the width to 700px. Note which nav buttons are visible.
-  2. Drag down to 680px, then to 360px.
-- **Expect:** At 700px: `"Download for macOS"` + `"Enter the web app"`. At 680px and below: only `"Enter the web app"`; there is no icon-only stand-in. At 360px the button still ends inside the 20px side padding, on one line, and the nav stays 68px tall. At 360px and below its arrow is hidden, and at 320px it still ends inside the 20px side padding. The Mac download remains available in the CTA band (LAND-107).
+  1. Start at 1440px and note the nav buttons.
+  2. Drag down through 1180px, 680px, 420px and 320px.
+- **Expect:** Above 1180px: `"Clone from GitHub"` (fork icon; opens `https://github.com/trojanuary/pair` in a new tab), `"Download for macOS"`, `"Enter the web app"`. At 1180px and below the Clone button gives way to an icon-only GitHub button with the same link and `aria-label="Clone from GitHub"`. At 680px and below `"Download for macOS"` is hidden too, and at 420px and below the GitHub icon, leaving only `"Enter the web app"`. At 360px and below its arrow is hidden, and at 320px it still ends inside the 20px side padding. The nav stays one line, 68px tall, at every width. The Mac download and Clone from GitHub remain in the CTA band (LAND-107).
 - **Watch:** The primary button overflowing the right edge at 360px (it needs the 16px nav gap set at ≤680px).
 
 ### LAND-020 - Nav button keyboard focus ring
@@ -234,17 +234,17 @@
 - **Pre:** Page loaded, mouse untouched.
 - **Steps:**
   1. Press Tab repeatedly from the top of the page and watch each nav element.
-- **Expect:** Tab order is: brand → `"Features"` → `"Docs"` → `"GitHub"` → `"Privacy"` → `"Download for macOS"` → `"Enter the web app"`. The two `.btn` elements show a `2px solid var(--blue)` outline offset 2px. Enter activates the focused link.
+- **Expect:** Tab order is: brand → `"Features"` → `"Docs"` → `"GitHub"` → `"Privacy"` → `"Clone from GitHub"` → `"Download for macOS"` → `"Enter the web app"`. The `.btn` elements show a `2px solid var(--blue)` outline offset 2px. Enter activates the focused link.
 - **Watch:** `.nlinks a`, `.brand` and `.scrollhint` have **no** custom focus style — they fall back to the UA default outline. Verify that default is actually visible against the warm `#F7F3EA` background and has not been killed by a global `outline:none`.
 
-### LAND-021 - Nav links vanish with no replacement at 960px and below
+### LAND-021 - Nav links vanish with no replacement at 1000px and below
 **P1** * Regression * `index.html:195` (`.nlinks{display:none}`)
 
 - **Pre:** DevTools responsive mode, or a real phone.
 - **Steps:**
   1. Set the viewport to 375px wide.
   2. Look for any way to reach Features / Docs / GitHub / Privacy from the header.
-- **Expect:** The whole `.nlinks` row is hidden at ≤960px and there is **no hamburger menu** — this is the current design. The header shows only: brand, `"Download for macOS"` (above 680px), `"Enter the web app"`. Features/Docs/Privacy remain reachable from the footer (`index.html:368-373`) and Privacy from nothing else on-screen.
+- **Expect:** The whole `.nlinks` row is hidden at ≤1000px and there is **no hamburger menu** — this is the current design. The header shows only: brand, the GitHub icon (above 420px), `"Download for macOS"` (above 680px), `"Enter the web app"`. Features/Docs/Privacy remain reachable from the footer (`index.html:368-373`) and Privacy from nothing else on-screen.
 - **Watch:** If a hamburger is ever added, this check must be rewritten. Until then, confirm the footer links still work on mobile — they are the only remaining path to `/features.html`.
 
 ### LAND-022 - Rapid double-click on "Enter the web app"
@@ -1094,10 +1094,10 @@
 - **Pre:** CTA panel in view.
 - **Steps:**
   1. Hover and click `"Enter the web app"`.
-  2. Go back, then hover and click `"Download for macOS"`.
+  2. Go back, then hover and click `"Download for macOS"`, then `"Clone from GitHub"`.
   3. Read the small line under the buttons and click both of its links.
-- **Expect:** Two `.px-btn--lg` buttons side by side in a `flex-wrap:wrap` row with a 12px gap. `"Enter the web app"` is `.px-btn--onDark` → same-tab `/app.html`. `"Download for macOS"` is `.px-btn--onDarkGhost` → downloads `PairedX-mac-arm64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg`. Both labels match their nav counterparts exactly. The line under them reads `"Intel Mac? Download the Intel version."` then, on its own line, `"First launch: allow it in Privacy & Security."`. `"Download the Intel version"` downloads `PairedX-mac-x64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg`; `"allow it in Privacy & Security"` opens `https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time` in a new tab with `rel="noopener noreferrer"`.
-- **Watch:** Unlike the nav, the Mac download here is **never** hidden at small widths — verify at 375px that the two buttons wrap onto two rows and the note wraps inside the panel. Above 1040px the two buttons must stay on one row.
+- **Expect:** Three `.px-btn--lg` buttons in a `flex-wrap:wrap` row, at most 480px wide, with a 12px gap: `"Enter the web app"` and `"Download for macOS"` share the first row and `"Clone from GitHub"` (`.px-btn--onDarkGhost`, fork icon) wraps below it, opening `https://github.com/trojanuary/pair` in a new tab. `"Enter the web app"` is `.px-btn--onDark` → same-tab `/app.html`. `"Download for macOS"` is `.px-btn--onDarkGhost` → downloads `PairedX-mac-arm64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg`. Both labels match their nav counterparts exactly. The line under them reads `"Intel Mac? Download the Intel version."` then, on its own line, `"First launch: allow it in Privacy & Security."`. `"Download the Intel version"` downloads `PairedX-mac-x64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg`; `"allow it in Privacy & Security"` opens `https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time` in a new tab with `rel="noopener noreferrer"`.
+- **Watch:** Unlike the nav, the Mac download here is **never** hidden at small widths — verify at 375px that the buttons stack and the note wraps inside the panel. Above 1040px the first two buttons must stay on one row, and the heading beside them on two lines.
 
 ### LAND-108 - CTA panel styling and sparkle
 **P2** * Visual * `index.html:162-167,358`
@@ -1416,7 +1416,7 @@
 | `setTimeout(revealAll, 2200)` `index.html:399` | LAND-120, LAND-125 |
 | `[data-reveal]` base state `index.html:185-186` | LAND-123 |
 | `@media (prefers-reduced-motion:reduce)` `index.html:204-209` | LAND-042, LAND-122, LAND-123 |
-| `@media (max-width:960px)` (`.nlinks` hidden) `index.html:327` | LAND-021 |
+| `@media (max-width:1000px)` (`.nlinks` hidden) `index.html:327` | LAND-021 |
 | `@media (max-width:900px)` `index.html:188-196` | LAND-030, LAND-065, LAND-072, LAND-077, LAND-086, LAND-109 |
 | `@media (max-width:680px)` (`.mac-dl` hidden) `index.html:333` | LAND-019 |
 | `@media (max-width:560px)` `index.html:197-203` | LAND-034, LAND-065, LAND-086, LAND-109 |
