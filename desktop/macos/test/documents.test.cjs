@@ -318,6 +318,28 @@ test('a figure note with a full-size screenshot is recovered when an editor drop
   assert.equal(opened.annotations[0].screenshot, screenshot);
 });
 
+test('a comment edited in another reader A, then B, then back to A ends as A, and rereading adds nothing', async () => {
+  const source = await PDFDocument.create(); source.addPage([400, 600]);
+  const input = await source.save();
+  let bytes = await writeDocument(input, digest(input), [note]);
+  const primary = async pdfBytes => {
+    const pdf = await PDFDocument.load(pdfBytes);
+    const ref = pdf.getPages()[0].node.Annots().asArray().find(r => pdf.context.lookup(r).lookup(PDFName.of('PairedXNoteID'))?.decodeText() === note.id);
+    return { pdf, mark: pdf.context.lookup(ref) };
+  };
+  for (const text of ['A: original correction', 'B: revised correction', 'A: original correction']) {
+    const { pdf, mark } = await primary(bytes);
+    mark.set(PDFName.of('Contents'), PDFHexString.fromText(text));   // as another reader saves an edit
+    const edited = await pdf.save();
+    const first = await readDocument(edited), again = await readDocument(edited);
+    assert.deepEqual(again.annotations[0].messages.map(m => m.id), first.annotations[0].messages.map(m => m.id));
+    bytes = await writeDocument(first.bytes, first.documentId, first.annotations);
+    assert.equal((await primary(bytes)).mark.lookup(PDFName.of('Contents')).decodeText(), text);
+  }
+  const reviews = (await readDocument(bytes)).annotations[0].messages.filter(m => m.actor === 'pdf_reviewer');
+  assert.deepEqual(reviews.map(m => m.text), ['A: original correction', 'B: revised correction', 'A: original correction']);
+});
+
 test('notes are recovered when an editor rewrites their data as a UTF-16 or hex string', async () => {
   const source = await PDFDocument.create(); source.addPage([400, 600]);
   const input = await source.save();

@@ -220,8 +220,10 @@ async function readDocument(bytes) {
     if (change) for (const content of new Set([change.primary, change.comment])) {
       if (content === undefined) continue;
       const edited = new Date().toISOString();
-      // Named by the note and the text, so reading the same edit again gives the same message, not another one.
-      const messageId = 'm_pdf_' + (await sha256(utf8.encode(id + '\n' + content))).slice(0, 24);
+      // Named by the note, the message it follows and the text: reading the same file again gives the same
+      // message, not another one, while going back to an earlier text later is a new edit.
+      const previous = note.messages?.length ? note.messages[note.messages.length - 1].id : '';
+      const messageId = 'm_pdf_' + (await sha256(utf8.encode(id + '\n' + previous + '\n' + content))).slice(0, 24);
       if (!(note.messages ||= []).some(m => m.id === messageId)) {
         note.messages.push({ id: messageId, actor: 'pdf_reviewer', type: 'comment', text: content, created_at: edited });
       }

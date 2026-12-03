@@ -149,6 +149,30 @@ OLD_LIBRARY = """async pdf => {
 }"""
 
 
+# A library as the branch's earlier preview stored it: a note with a local ID whose screenshot was saved
+# under the note's own ID.
+PREVIEW_LIBRARY = """async ([pdf, documentId, screenshot]) => {
+  while (!localStorage.getItem('srw_state_v1')) await new Promise(resolve => setTimeout(resolve, 100));   // the first save
+  const db = await new Promise(resolve => { const r = indexedDB.open('srw_assets', 1); r.onsuccess = () => resolve(r.result); });
+  const put = (key, value) => new Promise(resolve => { const t = db.transaction('assets', 'readwrite'); t.objectStore('assets').put(value, key); t.oncomplete = resolve; });
+  await put('pdf:doc_preview', Uint8Array.from(atob(pdf), c => c.charCodeAt(0)));
+  await put('shot:ann_mac2', screenshot);
+  const state = JSON.parse(localStorage.getItem('srw_state_v1'));
+  state.docs.push({ id: 'doc_preview', name: 'Preview library.pdf', sha: documentId, kind: 'user', pdfNotesRead: true, addedAt: new Date().toISOString() });
+  state.annotations.push({ id: 'ann_local1', pid: 'ann_mac2', doc: 'doc_preview', page: 1, source_type: 'screenshot', screenshot: '@idb',
+    rects: [{ x: 0.1, y: 0.5, w: 0.4, h: 0.2 }], created_at: new Date().toISOString(), messages: [] });
+  state.ui.activeDoc = 'doc_preview';
+  localStorage.setItem('srw_state_v1', JSON.stringify(state));
+  Storage.prototype.setItem = () => {};   // keep this page from saving over it before the reload
+}"""
+
+# The screenshot the Mac app's code reads for a note in a PDF.
+MAC_SCREENSHOT = """async ([pdf, id]) => {
+  const { annotations } = await createPdfNotes(PDFLib).readDocument(Uint8Array.from(atob(pdf), c => c.charCodeAt(0)));
+  return annotations?.find(n => n.id === id)?.screenshot || null;
+}"""
+
+
 def run_mac_code(browser, base, script, pdf):
     """Runs the Mac app's PDF notes code (src/pdf-notes.js with pdf-lib) on a PDF in a blank page."""
     page = browser.new_page()
@@ -156,7 +180,7 @@ def run_mac_code(browser, base, script, pdf):
     page.goto(base + "blank")
     page.add_script_tag(url="/vendor/pdf-lib.min.js")
     page.add_script_tag(url="/src/pdf-notes.js")
-    result = page.evaluate(script, base64.b64encode(pdf).decode())
+    result = page.evaluate(script, base64.b64encode(pdf).decode() if isinstance(pdf, bytes) else pdf)
     page.close()
     return result
 
@@ -184,9 +208,9 @@ def save_pdf(page):
     """Clicks Save PDF with notes. Returns the PDF and the number of notes the website says it saved."""
     with page.expect_download() as saved:
         page.locator("#btnSavePdf").click()
-    message = page.locator("#toasts .toast").filter(has_text="notes inside").last.inner_text()
+    message = page.locator("#toasts .toast").filter(has_text=re.compile(r"with \d+ notes? inside")).last.inner_text()
     assert saved.value.suggested_filename.endswith(".pdf"), saved.value.suggested_filename
-    return Path(saved.value.path()).read_bytes(), int(re.search(r"with (\d+) notes inside", message).group(1))
+    return Path(saved.value.path()).read_bytes(), int(re.search(r"with (\d+) notes? inside", message).group(1))
 
 
 def open_on_web(browser, url, base, name, pdf, files, original):
@@ -406,6 +430,34 @@ def external_edits(browser, url, files, original):
     expect(page.locator("#notesList")).to_contain_text("Written on the Mac", timeout=25000)
     assert not errors, errors
 
+    # Another version whose notes have fields of the wrong type: accepting it replaces the notes with what
+    # the app can show, and the library still loads.
+    broken = [{"id": "ann_broken", "page": 1, "rects": [{"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.05}], "messages": [
+        {"id": "m_broken", "type": "comment", "text": {"bad": "not text"}},
+        {"id": "m_answer", "type": "ai_answer", "actor": "ai", "text": "An answer that survives", "trace": "nope", "chips": 5, "takeaways": [1, "ok"]}]}]
+    bundle = {"name": "Mac saved.pdf", "sha": files["documentId"], "pdfB64": files["reordered"], "notes": {"annotations": broken}}
+    html = "<!doctype html><script>window.__PAIR_BUNDLE__=" + json.dumps(bundle) + ";</script>"
+    page.locator("#fileInput").set_input_files({"name": "Wrong types.annotated.html", "mimeType": "text/html", "buffer": html.encode()})
+    expect(page.locator(".confirm-msg")).to_contain_text("has a different version of", timeout=15000)
+    page.locator('.confirm-box [data-cd="1"]').click()
+    wait_for_library(page, lambda notes: any("An answer that survives" in n["texts"] for n in notes), "the .html was not imported")
+    page.reload()
+    expect(page.locator("#notesList .card").first).to_be_visible(timeout=25000)
+    assert not errors, errors
+    assert all(isinstance(text, str) for n in page.evaluate(LIBRARY) for text in n["texts"] if text is not None)
+
+    page.close()
+
+
+def preview_library(browser, url, base, files, original):
+    """A screenshot saved by the branch's earlier preview is still found, and saved into the PDF."""
+    screenshot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lhkAAAAASUVORK5CYII="
+    page = new_page(browser, url)
+    page.evaluate(PREVIEW_LIBRARY, [base64.b64encode(original).decode(), files["documentId"], screenshot])
+    page.reload()
+    expect(page.locator("#notesList .card")).to_have_count(1, timeout=25000)
+    pdf, notes = save_pdf(page)
+    assert notes == 1 and run_mac_code(browser, base, MAC_SCREENSHOT, [base64.b64encode(pdf).decode(), "ann_mac2"]) == screenshot
     page.close()
 
 
@@ -453,7 +505,9 @@ def main():
                 print(f"{name} kept replies from both sides, skipped a damaged .html and a cancelled PDF's notes, "
                       "kept a reopened copy's notes apart and told different-looking pages apart", flush=True)
                 external_edits(browser, url, files, original)
-                print(f"{name} read a Preview edit once over three opens, saw a figure sticky's page go and survived broken note data", flush=True)
+                preview_library(browser, url, base, files, original)
+                print(f"{name} read a Preview edit once over three opens, saw a figure sticky's page go, survived broken note data "
+                      "and kept a screenshot from the earlier preview", flush=True)
                 save_on_web(browser, url, base, sample_id)
                 print(f"{name} saved a PDF with notes that the Mac code and the website both open", flush=True)
 

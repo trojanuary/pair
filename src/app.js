@@ -146,11 +146,12 @@ function idbGet(key) {
   });
 }
 // A message's image is stored under its note's local ID too: two library copies of a note share message
-// IDs. (Images stored before were named by the message alone; rehydrateAssets still finds those.)
+// IDs. (rehydrateAssets still finds images stored before: by the message alone, or a screenshot by the
+// own ID of a note that the earlier preview gave a local ID.)
 const imageKey = (a, m) => 'img:' + a.id + ':' + m.id;
 async function rehydrateAssets() {
   for (const a of (state.annotations || [])) {
-    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + a.id);
+    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + a.id) || (a.pid && await idbGet('shot:' + a.pid));
     for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet(imageKey(a, m)) || await idbGet('img:' + m.id);
   }
 }
@@ -2810,6 +2811,18 @@ const impCap = (o, k, max) => { if (o && typeof o[k] === 'string' && o[k].length
 // A plain non-negative integer, or the fallback. Rejects strings, NaN, Infinity and huge values.
 const impInt = (v, dflt) => { const n = parseInt(v, 10); return (Number.isFinite(n) && n >= 0 && n <= 1e6) ? n : dflt; };
 const IMP_TEXT_CAP = 2000000;   // ~2MB per text field — orders of magnitude above any real note/answer
+// The app reads these fields as text, or as lists of text, and calls string and array methods on them. An
+// imported field of another type would break rendering or the next load, so it is dropped (lists keep
+// only their text items; a trace keeps only its step objects).
+const IMP_TEXT_FIELDS = ['text', 'ascii', 'title', 'approximation_note', 'provider', 'model', 'actor', 'type', 'kind', 'visual_type',
+  'status', 'created_at', 'updated_at', 'selected_text', 'section', 'prefix', 'suffix', 'caption', 'source_type', 'color', 'name', 'result'];
+function impTypes(o) {
+  for (const k of IMP_TEXT_FIELDS) if (o[k] != null && typeof o[k] !== 'string') delete o[k];
+  for (const k of ['takeaways', 'chips', 'auto_tags', 'manual_tags']) if (k in o) o[k] = Array.isArray(o[k]) ? o[k].filter(v => typeof v === 'string') : [];
+  if ('trace' in o) o.trace = Array.isArray(o.trace) ? o.trace.filter(step => step && typeof step === 'object' && !Array.isArray(step)).map(impTypes) : [];
+  if (o.args != null && (typeof o.args !== 'object' || Array.isArray(o.args))) delete o.args;
+  return o;
+}
 function sanitizeImportedMessage(m) {
   if (!m || typeof m !== 'object') return null;
   let o; try { o = JSON.parse(JSON.stringify(m)); } catch (e) { return null; }   // deep clone; drops non-JSON values
@@ -2819,7 +2832,7 @@ function sanitizeImportedMessage(m) {
   if (Array.isArray(o.trace)) { o.trace = o.trace.slice(0, 500); o.trace.forEach(s => { impCap(s, 'text', IMP_TEXT_CAP); impCap(s, 'result', IMP_TEXT_CAP); }); }
   if (Array.isArray(o.takeaways)) o.takeaways = o.takeaways.slice(0, 200);
   if (Array.isArray(o.chips)) o.chips = o.chips.slice(0, 60);
-  return o;
+  return impTypes(o);
 }
 function sanitizeImportedAnnotation(a) {
   if (!a || typeof a !== 'object') return null;
@@ -2839,7 +2852,7 @@ function sanitizeImportedAnnotation(a) {
   o.rects = Array.isArray(o.rects) ? o.rects.slice(0, 5000).filter(rect) : [];
   o.messages = Array.isArray(o.messages) ? o.messages.slice(0, 3000).map(sanitizeImportedMessage).filter(Boolean) : [];
   if (o.nativeFigureComment && !(Number.isInteger(o.nativeFigureComment.page) && o.nativeFigureComment.page > 0 && rect(o.nativeFigureComment.rect))) delete o.nativeFigureComment;
-  return o;
+  return impTypes(o);
 }
 const sanitizeImportedNotes = (list) => (Array.isArray(list) ? list : []).slice(0, 50000).map(sanitizeImportedAnnotation).filter(Boolean);
 
@@ -3101,7 +3114,7 @@ async function shareDesignCSS() {
 async function notesJSONForExport(docId) {
   const j = docNotesJSON(docId), local = state.annotations.filter(a => docIdOf(a) === docId);   // same order
   for (const [i, a] of j.annotations.entries()) {
-    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + local[i].id);
+    if (a.screenshot === '@idb') a.screenshot = await idbGet('shot:' + local[i].id) || (local[i].pid && await idbGet('shot:' + local[i].pid));
     for (const m of (a.messages || [])) if (m.image === '@idb') m.image = await idbGet(imageKey(local[i], m)) || await idbGet('img:' + m.id);
   }
   return j;
