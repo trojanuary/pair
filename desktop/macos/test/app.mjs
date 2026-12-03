@@ -317,6 +317,14 @@ async function revisedHTML(app, page) {
   await answer(1);
   await page.waitForFunction(() => document.getElementById('pageTotal').textContent === '/ 17');
   await page.waitForFunction(() => document.querySelectorAll('#notesList .card').length === 3);
+  // Not saved yet: reopening the kept file asks before its 16 pages and notes replace the shared version.
+  await app.evaluate(({ dialog }) => { dialog.showSaveDialog = async () => ({ canceled: true }); });
+  await page.locator('#btnSavePdf').dispatchEvent('click');
+  await chooseFiles(app, [kept]);
+  await page.locator('.confirm-msg').filter({ hasText: 'has a different number of pages' }).waitFor();
+  await page.locator('.confirm-box [data-cd="0"]').click();
+  assert.equal(await page.locator('#pageTotal').innerText(), '/ 17');
+  assert.equal(await page.locator('#notesList .card').count(), 3);
   const copy = path.join(fixture, 'Shared copy.pdf');
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, copy);
   await page.locator('#btnSavePdf').dispatchEvent('click');
@@ -331,6 +339,14 @@ async function revisedHTML(app, page) {
   assert.equal(await page.locator('.confirm-box').count(), 0);
   assert.equal(await page.locator('#notesList .card').count(), 3);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('srw_state_v1')).docs.filter(d => d.kind === 'user').length), 1);
+  // Going back to the kept file brings back its pages and its notes together, and it saves.
+  await chooseFiles(app, [kept]);
+  await page.locator('.confirm-box [data-cd="1"]').click();
+  await page.waitForFunction(() => document.getElementById('pageTotal').textContent === '/ 16');
+  await page.waitForFunction(() => document.querySelectorAll('#notesList .card').length === 2);
+  await page.locator('#btnSavePdf').dispatchEvent('click');
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved Kept on this Mac.pdf' }).waitFor();
+  assert.equal((await documents.readDocument(await fs.readFile(kept))).annotations.length, 2);
 }
 
 async function checkPublishedUpdate(app) {

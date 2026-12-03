@@ -131,9 +131,12 @@ def open_on_web(browser, url, base, name, pdf, files, original):
     expect(page.locator("#toasts .toast").filter(has_text="same paper, your notes are here")).to_be_visible()
     expect_stored(page, userDocs=1)
     expect(page.locator("#notesList .card")).to_have_count(2)
-    # A later save with a page added replaces the stored PDF, so the note on the new page has its page.
+    # A later save with a page added replaces the stored PDF and its notes together, after asking,
+    # so the note on the new page has its page.
     later = base64.b64decode(files["later"])
     page.locator("#fileInput").set_input_files({"name": name, "mimeType": "application/pdf", "buffer": later})
+    expect(page.locator(".confirm-msg")).to_contain_text("has a different number of pages", timeout=15000)
+    page.locator('.confirm-box [data-cd="1"]').click()
     expect(page.locator("#toasts .toast").filter(has_text="with the 3 notes saved in it")).to_be_visible(timeout=15000)
     expect(page.locator("#pageTotal")).to_have_text("/ 2")
     expect(page.locator('#contPages .pg[data-page="2"] .textLayer')).to_contain_text("A page added later", timeout=15000)
