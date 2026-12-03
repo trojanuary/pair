@@ -2,9 +2,9 @@
 
 > **Not another chat‑with‑your‑PDF.** An AI reading workspace that stays **pinned to the source**: every highlight, note, screenshot, and answer anchors to the exact spot it came from, so nothing floats free of its evidence. Your PDF never leaves your machine, you bring your own model, and your notes are a portable file you own — open‑source and self‑hostable (AGPL).
 
-**▶ Try the web app: [pairedx.com](https://pairedx.com)** — no signup, no install. Hit **Open app** to load the bundled *BERT* sample paper (Devlin et al., 2019, [CC BY 4.0](https://aclanthology.org/N19-1423/)), or drop in your own PDF. · **[See every feature →](https://pairedx.com/features.html)**
+**▶ Try the web app: [pairedx.com](https://pairedx.com)** — no signup, no install. Choose **Enter the web app** to load the bundled *BERT* sample paper (Devlin et al., 2019, [CC BY 4.0](https://aclanthology.org/N19-1423/)), or drop in your own PDF. · **[See every feature →](https://pairedx.com/features.html)**
 
-**PairedX for Mac** is available for Apple silicon and Intel. Read and annotate offline, and save your notes directly in the PDF. [Mac setup and downloads](#pairedx-for-mac)
+**⬇ Download for macOS: [PairedX for Apple silicon (M-series)](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg)** — read and annotate offline, and save your notes directly in the PDF. On an Intel Mac, download the [Intel version](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg) instead. macOS blocks the first launch until you click **Open Anyway** in **System Settings → Privacy & Security** ([first-launch steps](#pairedx-for-mac)).
 
 <div align="center"><a href="https://pairedx.com/app"><img src="docs/screenshots/pairedx-walkthrough.gif" alt="PairedX walkthrough — highlight a passage, ask the AI, and the answer stays pinned to the source with a connector line" width="740"></a></div>
 
@@ -86,7 +86,7 @@ Any one of these exists somewhere — having them **together** is the wedge. (We
 
 ## PairedX for Mac
 
-Open the [latest Mac release](https://github.com/trojanuary/pair/releases/latest) and download **PairedX-mac-arm64.zip** for an Apple silicon (M-series) Mac or **PairedX-mac-x64.zip** for Intel. **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the ZIP, then move **PairedX** to **Applications**.
+Download [PairedX for Apple silicon](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg) (M-series Macs) or [for Intel](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg). **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the downloaded file and drag **PairedX** to **Applications**.
 
 **The first time you open it**, macOS blocks it, because the app is not yet signed with an Apple Developer ID. Click **Done**, then open **Apple menu → System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the PairedX message. Enter your Mac password and confirm with **Open Anyway**. You need to do this once for each new download, within about an hour of the first attempt. See [Apple’s guide](https://support.apple.com/102445).
 

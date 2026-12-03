@@ -166,7 +166,7 @@
 ### LAND-013 - Nav link "Features"
 **P1** * Functional * `index.html:219`
 
-- **Pre:** Desktop viewport >900px (the `.nlinks` row is hidden below that).
+- **Pre:** Desktop viewport >960px (the `.nlinks` row is hidden below that).
 - **Steps:**
   1. Hover the first nav link, then click it.
 - **Expect:** Label is exactly `"Features"`. Hover transitions its colour from `var(--ink-2)` (#6E655A) to `var(--ink)` (#191510) over 0.2s. Click navigates **in the same tab** to `/features.html` (no `target="_blank"`), and that page loads with a 200.
@@ -175,59 +175,58 @@
 ### LAND-014 - Nav link "Docs" → GitHub readme
 **P1** * Functional * `index.html:220`
 
-- **Pre:** Desktop viewport >900px.
+- **Pre:** Desktop viewport >960px.
 - **Steps:**
   1. Click `"Docs"`.
   2. Return and inspect the anchor attributes.
 - **Expect:** Opens `https://github.com/trojanuary/pair#readme` in a **new tab**, and lands scrolled to the README section of the repo page. Attributes are `target="_blank" rel="noopener noreferrer"`.
-- **Watch:** A missing `rel="noopener noreferrer"` on any new-tab link — all 10 `target="_blank"` links on this page must carry it.
+- **Watch:** A missing `rel="noopener noreferrer"` on any new-tab link — all 8 `target="_blank"` links on this page must carry it.
 
 ### LAND-015 - Nav link "GitHub"
 **P1** * Functional * `index.html:221`
 
-- **Pre:** Desktop viewport >900px.
+- **Pre:** Desktop viewport >960px.
 - **Steps:**
   1. Click `"GitHub"`.
 - **Expect:** Label `"GitHub"`; opens `https://github.com/trojanuary/pair` in a new tab, repo root, 200.
-- **Watch:** The repo being renamed or made private — the same URL appears **6 times** on this page (`index.html:221,225,226,355,371,375`), so a rename means six edits.
+- **Watch:** The repo being renamed or made private — the bare URL appears **3 times** on this page, and the repo path is also inside the Docs, AGPL, Mac download, Intel and first-launch links, so search for `trojanuary/pair` when renaming.
 
 ### LAND-016 - Nav link "Privacy" jumps to the chip band
 **P1** * Functional * `index.html:222,330`
 
-- **Pre:** Desktop viewport >900px, scrolled to the top.
+- **Pre:** Desktop viewport >960px, scrolled to the top.
 - **Steps:**
   1. Click `"Privacy"`.
 - **Expect:** Smooth-scrolls (`html{scroll-behavior:smooth}`, `index.html:27`) down to `<section class="priv" id="privacy">` — the four-chip band starting with `"Open-source and free"`. The URL becomes `/#privacy`.
 - **Watch:** The sticky 68px header covering the top of the target section — there is **no** `scroll-margin-top` anywhere in the CSS, so the first row of chips can land partly under the nav. Confirm the chips are still fully legible after the jump.
 
-### LAND-017 - Nav CTA "Clone from GitHub"
-**P1** * Functional * `index.html:225` (`.btn.ghost`)
+### LAND-017 - Nav CTA "Download for macOS"
+**P1** * Functional * `index.html:387` (`.px-btn--secondary.mac-dl`)
 
-- **Pre:** Desktop viewport >560px.
+- **Pre:** Viewport >680px.
 - **Steps:**
-  1. Hover the ghost button, then click it.
-- **Expect:** Label is exactly `"Clone from GitHub"`. It is a `.btn.ghost` — transparent background, 1px `var(--line)` border, ink text. On hover the background becomes `var(--card)` (#FDFBF6) and it lifts 1px (`translateY(-1px)`). Opens `https://github.com/trojanuary/pair` in a new tab.
-- **Watch:** The button text wrapping to two lines and blowing up the 68px nav height at ~600–700px width, just before the 560px rule hides it.
+  1. Hover the secondary button (download icon), then click it.
+- **Expect:** Label is exactly `"Download for macOS"`. Clicking downloads `PairedX-mac-arm64.dmg` (the Apple silicon build) from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg`; GitHub redirects that URL to the newest release's file. No new tab opens (`target` is not set).
+- **Watch:** The link pointing at the releases page or at a fixed release tag instead of `/releases/latest/download/`, and the button text wrapping and growing the 68px nav at ~681–960px.
 
-### LAND-018 - Nav CTA "Enter"
-**P0** * Functional * `index.html:227` (`.btn.primary`)
+### LAND-018 - Nav CTA "Enter the web app"
+**P0** * Functional * `index.html:388` (`.px-btn--primary`)
 
 - **Pre:** Any viewport.
 - **Steps:**
   1. Hover the blue button, then click it.
-- **Expect:** Label is exactly `"Enter"` (one word, capital E). Solid `var(--blue)` (#2555F5) with a blue glow shadow. On hover it darkens to `var(--blue-2)` (#1B44D6) and lifts 1px. Click navigates **in the same tab** to `/app.html`, which boots the reading workspace.
+- **Expect:** Label is exactly `"Enter the web app"` (sentence case), followed by a right-arrow icon. Solid `var(--blue)` (#2555F5) with a blue glow shadow. On hover it darkens to `var(--blue-2)` (#1B44D6) and lifts 1px. Click navigates **in the same tab** to `/app.html`, which boots the reading workspace.
 - **Watch:** This is the primary conversion path — if `/app.html` 404s or the app shell throws on boot, this is a release blocker. Also verify it is never `target="_blank"`.
 
-### LAND-019 - Icon-only GitHub button swaps in below 560px
-**P1** * Visual * `index.html:56-57,200-201,226`
+### LAND-019 - Mac download leaves the nav at 680px and below
+**P1** * Visual * `index.html:341` (`.nav-cta .mac-dl{display:none}`)
 
 - **Pre:** DevTools responsive mode.
 - **Steps:**
-  1. Set the width to 600px. Note which nav buttons are visible.
-  2. Drag down to 500px.
-  3. Hover the icon button and read its accessible name (Accessibility pane, or a screen reader).
-- **Expect:** At 600px: `"Clone from GitHub"` (ghost) + `"Enter"` are visible, icon button hidden. At 500px: the ghost text button is hidden and a 42px-wide square icon-only button with the GitHub octocat mark appears in its place, still followed by `"Enter"`. The icon button has `aria-label="GitHub"` and its `<svg>` is `aria-hidden="true"`.
-- **Watch:** Both the text button and the icon button showing simultaneously at exactly 560px (an off-by-one in the media query), which duplicates the same link twice in the nav.
+  1. Set the width to 700px. Note which nav buttons are visible.
+  2. Drag down to 680px, then to 360px.
+- **Expect:** At 700px: `"Download for macOS"` + `"Enter the web app"`. At 680px and below: only `"Enter the web app"`; there is no icon-only stand-in. At 360px the button still ends inside the 20px side padding, on one line, and the nav stays 68px tall. The Mac download remains available in the CTA band (LAND-107).
+- **Watch:** The primary button overflowing the right edge at 360px (it needs the 16px nav gap set at ≤680px).
 
 ### LAND-020 - Nav button keyboard focus ring
 **P1** * Functional * `index.html:48` (`.btn:focus-visible`)
@@ -235,25 +234,25 @@
 - **Pre:** Page loaded, mouse untouched.
 - **Steps:**
   1. Press Tab repeatedly from the top of the page and watch each nav element.
-- **Expect:** Tab order is: brand → `"Features"` → `"Docs"` → `"GitHub"` → `"Privacy"` → `"Clone from GitHub"` → icon GitHub (if visible) → `"Enter"`. The two `.btn` elements show a `2px solid var(--blue)` outline offset 2px. Enter activates the focused link.
+- **Expect:** Tab order is: brand → `"Features"` → `"Docs"` → `"GitHub"` → `"Privacy"` → `"Download for macOS"` → `"Enter the web app"`. The two `.btn` elements show a `2px solid var(--blue)` outline offset 2px. Enter activates the focused link.
 - **Watch:** `.nlinks a`, `.brand` and `.scrollhint` have **no** custom focus style — they fall back to the UA default outline. Verify that default is actually visible against the warm `#F7F3EA` background and has not been killed by a global `outline:none`.
 
-### LAND-021 - Nav links vanish with no replacement below 900px
+### LAND-021 - Nav links vanish with no replacement at 960px and below
 **P1** * Regression * `index.html:195` (`.nlinks{display:none}`)
 
 - **Pre:** DevTools responsive mode, or a real phone.
 - **Steps:**
   1. Set the viewport to 375px wide.
   2. Look for any way to reach Features / Docs / GitHub / Privacy from the header.
-- **Expect:** The whole `.nlinks` row is hidden at ≤900px and there is **no hamburger menu** — this is the current design. The header shows only: brand, GitHub icon button, `"Enter"`. Features/Docs/Privacy remain reachable from the footer (`index.html:368-373`) and Privacy from nothing else on-screen.
+- **Expect:** The whole `.nlinks` row is hidden at ≤960px and there is **no hamburger menu** — this is the current design. The header shows only: brand, `"Download for macOS"` (above 680px), `"Enter the web app"`. Features/Docs/Privacy remain reachable from the footer (`index.html:368-373`) and Privacy from nothing else on-screen.
 - **Watch:** If a hamburger is ever added, this check must be rewritten. Until then, confirm the footer links still work on mobile — they are the only remaining path to `/features.html`.
 
-### LAND-022 - Rapid double-click on "Enter"
+### LAND-022 - Rapid double-click on "Enter the web app"
 **P2** * Edge * `index.html:227`
 
 - **Pre:** Throttle the network to "Slow 3G" in DevTools.
 - **Steps:**
-  1. Double-click `"Enter"` fast.
+  1. Double-click `"Enter the web app"` fast.
 - **Expect:** Exactly one navigation to `/app.html`. The second click is absorbed by the in-flight navigation; no duplicate history entry that would require two Back presses to return to `/`.
 - **Watch:** Press Back once after landing on the app — you must return to `/`, not to `/app.html` again.
 
@@ -291,18 +290,19 @@
 - **Expect:** Exactly: `"Not another chat‑with‑your‑PDF."` in bold (600), followed by `" Every note and answer stays pinned to the source, on your machine, and entirely yours."` The hyphens in `chat‑with‑your‑PDF` are **non-breaking hyphens (U+2011)**, so that phrase never splits across lines at any width.
 - **Watch:** A copy edit replacing U+2011 with plain `-`; the phrase then wraps mid-word on narrow phones. Confirm by selecting the text and checking the character, or by shrinking to 320px and looking for a break.
 
-### LAND-026 - Three hero benefit rows
-**P0** * Copy * `index.html:240-242` (`.hrow`)
+### LAND-026 - Four hero benefit rows
+**P0** * Copy * `index.html:403-406` (`.hrow`)
 
 - **Pre:** Page loaded.
 - **Steps:**
-  1. Read the three icon+text rows below the lead paragraph, top to bottom.
-- **Expect:** Exactly three rows, each a 22px outline icon in `var(--ink)` plus text with a bold lead-in:
+  1. Read the four icon+text rows below the lead paragraph, top to bottom.
+- **Expect:** Exactly four rows, each a 22px outline icon in `var(--ink)` plus text with a bold lead-in:
   1. Map-pin icon — `"Pinned to the source"` (bold) `" — answers anchor to the exact spot on the page."`
-  2. Struck-through cloud icon — `"Private by default"` (bold) `" — your PDF never leaves your browser."`
+  2. Struck-through cloud icon — `"Private by default"` (bold) `" — your PDF never leaves your device."`
   3. Sliders icon — `"Yours to control"` (bold) `" — your model, your prompts, self‑hostable."` (non-breaking hyphen in `self‑hostable`)
-  All three use em dashes (—), not hyphens.
-- **Watch:** Icon vertical alignment — `.hrow .ic{margin-top:3px}` nudges the icon to sit on the text baseline; a line-height change will visibly de-align all three at once.
+  4. Download icon — `"Web and macOS versions"` (bold) `" — notes travel between them in the PDF."`
+  All four use em dashes (—), not hyphens.
+- **Watch:** Icon vertical alignment — `.hrow .ic{margin-top:3px}` nudges the icon to sit on the text baseline; a line-height change will visibly de-align all four at once. At 1100px and wider each row fits on one line.
 
 ### LAND-027 - Hero illustration renders and has real alt text
 **P1** * Visual * `index.html:245` (`.heroimg`)
@@ -377,7 +377,7 @@
 - **Pre:** DevTools responsive mode at 320×568.
 - **Steps:**
   1. Load `/` and read the hero without scrolling horizontally.
-- **Expect:** No horizontal scrollbar on `<body>`. The H1 sits at its 40px `clamp` floor and wraps cleanly; the 24px `.wrap` side padding is intact on both sides; the three benefit rows keep their icons on the same line as their text.
+- **Expect:** No horizontal scrollbar on `<body>`. The H1 sits at its 40px `clamp` floor and wraps cleanly; the 24px `.wrap` side padding is intact on both sides; the four benefit rows keep their icons on the same line as their text.
 - **Watch:** `"Active Learning"` overflowing the viewport at the 40px floor — the longest unbreakable word is "Learning", so confirm it fits.
 
 ---
@@ -537,7 +537,7 @@
 
 - **Pre:** Reel playing with audio audible.
 - **Steps:**
-  1. While it plays, click the nav `"Enter"` button.
+  1. While it plays, click the nav `"Enter the web app"` button.
   2. Press Back.
 - **Expect:** Navigation happens immediately; audio stops as the page unloads. On Back, the page restores (possibly from bfcache) with the video paused or at its prior position — never playing invisibly in the background.
 - **Watch:** Firefox/Safari bfcache restoring a *playing* video while the user is scrolled elsewhere, producing invisible audio.
@@ -1088,15 +1088,16 @@
 - **Expect:** Exactly `"Don't just read — question it, summarize it, and keep what you learn. Every note stays linked to its source."` — straight apostrophe in `Don't`, em dash, US spelling `summarize`, capped at `max-width:380px`.
 - **Watch:** `summarize` drifting to `summarise`; the meta description at `index.html:7` also uses `summarize`.
 
-### LAND-107 - CTA buttons
-**P0** * Functional * `index.html:354-355`
+### LAND-107 - CTA buttons and the Intel / first-launch note
+**P0** * Functional * `index.html:643-647`
 
 - **Pre:** CTA panel in view.
 - **Steps:**
-  1. Hover and click `"Enter"`.
-  2. Go back, then hover and click `"Clone from GitHub"`.
-- **Expect:** Two `.lg` buttons side by side in a `flex-wrap:wrap` row with a 12px gap. `"Enter"` is `.btn.primary.lg` → same-tab `/app.html`. `"Clone from GitHub"` is `.btn.ghost.lg` → new tab `https://github.com/trojanuary/pair` with `rel="noopener noreferrer"`. Both labels match their nav counterparts exactly.
-- **Watch:** Unlike the nav, the ghost button here is **never** hidden at small widths — verify at 375px that the two buttons wrap onto two rows rather than overflowing the panel.
+  1. Hover and click `"Enter the web app"`.
+  2. Go back, then hover and click `"Download for macOS"`.
+  3. Read the small line under the buttons and click both of its links.
+- **Expect:** Two `.px-btn--lg` buttons side by side in a `flex-wrap:wrap` row with a 12px gap. `"Enter the web app"` is `.px-btn--onDark` → same-tab `/app.html`. `"Download for macOS"` is `.px-btn--onDarkGhost` → downloads `PairedX-mac-arm64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg`. Both labels match their nav counterparts exactly. The line under them reads `"Intel Mac? Download the Intel version."` then, on its own line, `"First launch: allow it in Privacy & Security."`. `"Download the Intel version"` downloads `PairedX-mac-x64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg`; `"allow it in Privacy & Security"` opens `https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time` in a new tab with `rel="noopener noreferrer"`.
+- **Watch:** Unlike the nav, the Mac download here is **never** hidden at small widths — verify at 375px that the two buttons wrap onto two rows and the note wraps inside the panel. Above 1040px the two buttons must stay on one row.
 
 ### LAND-108 - CTA panel styling and sparkle
 **P2** * Visual * `index.html:162-167,358`
@@ -1105,7 +1106,7 @@
 - **Steps:**
   1. Inspect the panel and its bottom-right corner.
 - **Expect:** A `var(--card)` panel with a 22px radius, 1px border, big shadow, 40px/44px padding, and a two-column `1fr 1fr` grid (heading left, copy+buttons right). A blue 78px sparkle/asterisk SVG sits at `right:26px; bottom:14px` at 50% opacity with `pointer-events:none`, so it never intercepts a button click. `overflow:hidden` on the panel clips any sparkle overhang.
-- **Watch:** `pointer-events:none` being lost — the sparkle would then sit over the bottom-right area and could swallow clicks near the `"Clone from GitHub"` button.
+- **Watch:** `pointer-events:none` being lost — the sparkle would then sit over the bottom-right area and could swallow clicks near the `"Download for macOS"` button.
 
 ### LAND-109 - CTA panel at ≤900px and ≤560px
 **P1** * Visual * `index.html:194,202`
@@ -1279,7 +1280,7 @@
 
 - **Pre:** Scroll to the footer.
 - **Steps:**
-  1. Click `"Enter"` to go to `/app.html`.
+  1. Click `"Enter the web app"` to go to `/app.html`.
   2. Press Back.
 - **Expect:** The page restores at the footer scroll position with all content visible. If restored from bfcache the `in` classes persist and nothing re-animates; if it is a fresh load, the 2.2s safety net covers it and `onScroll()` re-applies the `scrolled` class to the nav because it runs once immediately at `index.html:385`.
 - **Watch:** The nav border missing after a bfcache restore at a non-zero scroll position — `onScroll()` runs on script execution, which bfcache skips. Verify the border state is correct after Back.
@@ -1316,8 +1317,8 @@
   2. Scroll the full page.
   3. Play the reel inline.
   4. Drag the comparison table sideways.
-  5. Tap `"Enter"`.
-- **Expect:** `viewport width=device-width, initial-scale=1` gives correct scaling with no pinch-zoom needed to read body copy. The reel plays **inline** (`playsinline`) and does not force fullscreen on iOS. The comparison table drags with momentum. `"Enter"` loads `/app.html`. The sticky nav does not jitter against iOS Safari's collapsing URL bar.
+  5. Tap `"Enter the web app"`.
+- **Expect:** `viewport width=device-width, initial-scale=1` gives correct scaling with no pinch-zoom needed to read body copy. The reel plays **inline** (`playsinline`) and does not force fullscreen on iOS. The comparison table drags with momentum. `"Enter the web app"` loads `/app.html`. The sticky nav does not jitter against iOS Safari's collapsing URL bar.
 - **Watch:** iOS Safari's dynamic viewport changing height mid-scroll, which can cause the sticky nav to briefly detach or the IntersectionObserver `rootMargin` to fire at an unexpected point. Both are cosmetic here, but confirm no section is skipped.
 
 ### LAND-130 - Print / reader-mode sanity
@@ -1354,12 +1355,12 @@
 | `.nlinks a` (Features/Docs/GitHub/Privacy) `index.html:219-222` | LAND-013, LAND-014, LAND-015, LAND-016, LAND-020, LAND-021, LAND-067 |
 | `.btn:focus-visible` `index.html:48` | LAND-020, LAND-043 |
 | `.btn.primary` / `.btn.ghost` hover `index.html:49-52` | LAND-017, LAND-018, LAND-076, LAND-107 |
-| `.btn.iconly` `index.html:56-57,201,226` | LAND-019 |
-| `"Enter"` CTA (`index.html:227,354`) | LAND-018, LAND-022, LAND-107, LAND-126, LAND-129 |
-| `"Clone from GitHub"` (`index.html:225,355`) | LAND-017, LAND-019, LAND-107 |
+| `.nav-cta .mac-dl` hidden ≤680px `index.html:341` | LAND-019 |
+| `"Enter the web app"` CTA (`index.html:388,644`) | LAND-018, LAND-022, LAND-107, LAND-126, LAND-129 |
+| `"Download for macOS"` + Intel / first-launch note (`index.html:387,645,647`) | LAND-017, LAND-019, LAND-107 |
 | `.hero h1` `index.html:237` | LAND-024, LAND-034, LAND-105 |
 | `.lead-intro` `index.html:239` | LAND-025, LAND-032 |
-| `.hrow` ×3 `index.html:240-242` | LAND-026, LAND-032, LAND-034 |
+| `.hrow` ×4 `index.html:403-406` | LAND-026, LAND-032, LAND-034 |
 | `.heroimg` + alt `index.html:245` | LAND-027, LAND-031, LAND-033 |
 | `.mindwrap::before` `index.html:71` | LAND-028 |
 | `.hero-copy[data-stagger]` `index.html:235` | LAND-029 |
@@ -1415,8 +1416,10 @@
 | `setTimeout(revealAll, 2200)` `index.html:399` | LAND-120, LAND-125 |
 | `[data-reveal]` base state `index.html:185-186` | LAND-123 |
 | `@media (prefers-reduced-motion:reduce)` `index.html:204-209` | LAND-042, LAND-122, LAND-123 |
-| `@media (max-width:900px)` `index.html:188-196` | LAND-021, LAND-030, LAND-065, LAND-072, LAND-077, LAND-086, LAND-109 |
-| `@media (max-width:560px)` `index.html:197-203` | LAND-019, LAND-034, LAND-065, LAND-086, LAND-109 |
+| `@media (max-width:960px)` (`.nlinks` hidden) `index.html:327` | LAND-021 |
+| `@media (max-width:900px)` `index.html:188-196` | LAND-030, LAND-065, LAND-072, LAND-077, LAND-086, LAND-109 |
+| `@media (max-width:680px)` (`.mac-dl` hidden) `index.html:333` | LAND-019 |
+| `@media (max-width:560px)` `index.html:197-203` | LAND-034, LAND-065, LAND-086, LAND-109 |
 | `window.va` stub + `/_vercel/insights/script.js` `index.html:403-404` | LAND-007, LAND-085 |
 | All 10 `target="_blank" rel="noopener noreferrer"` links | LAND-014, LAND-015, LAND-017, LAND-107, LAND-112, LAND-114, LAND-115, LAND-117 |
 | No `@media print` | LAND-130 |
