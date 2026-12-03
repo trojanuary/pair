@@ -2490,7 +2490,8 @@ function ensureMathJax() {
   if (embedded) s.textContent = embedded.textContent;
   else s.src = desktop ? '/offline/mathjax/tex-svg.js' : 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js';
   s.async = true; s.id = 'mathjax-script';
-  s.onerror = () => { window.__mjLoading = false; };
+  // A failed download (e.g. a network blip) is tried again at the next redraw.
+  s.onerror = () => { s.remove(); delete window.MathJax; window.__mjLoading = false; };
   document.head.appendChild(s);
 }
 function mathRoots() {
