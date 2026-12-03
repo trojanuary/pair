@@ -308,7 +308,7 @@ async function revisedHTML(app, page) {
   await page.waitForFunction(() => document.querySelectorAll('#notesList .card').length === 2);
   const answer = async button => {
     await chooseFiles(app, [revised]);
-    await page.locator('.confirm-msg').filter({ hasText: 'has a different version of' }).waitFor();
+    await page.locator('.confirm-msg').filter({ hasText: 'Open the shared' }).waitFor();
     await page.locator('.confirm-box [data-cd="' + button + '"]').click();
   };
   await answer(0);   // Cancel changes nothing

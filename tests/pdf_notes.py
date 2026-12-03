@@ -83,7 +83,7 @@ MAC_SAVE = """async original => {
   const base64 = data => { let s = ''; for (const b of data) s += String.fromCharCode(b); return btoa(s); };
   return { documentId, saved: base64(saved), afterPreview: base64(await edited.save()), later: base64(later),
     commented: base64(await commented.save()), reordered: base64(reordered), cropped: base64(cropped),
-    authorChanged: base64(await authorChanged.save()), replied: base64(replied), laterNotes: JSON.stringify(laterNotes),
+    authorChanged: base64(await authorChanged.save()), replied: base64(replied), reorderedNotes: JSON.stringify(reorderedNotes),
     nested: base64(await writeDocument(nestedBytes, nestedId, [figure])),
     nestedFlipped: base64(await writeDocument(await flipped.save(), nestedId, [{ ...figure, page: 2 }])) };
 }"""
@@ -188,13 +188,12 @@ def open_on_web(browser, url, base, name, pdf, files, original):
     expect(page.locator("#toasts .toast").filter(has_text="same paper, your notes are here")).to_be_visible()
     expect_stored(page, userDocs=1)
     expect(page.locator("#notesList .card")).to_have_count(2)
-    # A later save with a page added replaces the stored PDF and its notes together, after asking,
-    # so the note on the new page has its page.
+    # A later save with a page added at the end: the notes still fit their pages, so no question. The
+    # stored PDF is replaced, and the note on the new page has its page.
     later = base64.b64decode(files["later"])
     page.locator("#fileInput").set_input_files({"name": name, "mimeType": "application/pdf", "buffer": later})
-    expect(page.locator(".confirm-msg")).to_contain_text("is a different version of", timeout=15000)
-    page.locator('.confirm-box [data-cd="1"]').click()
     expect(page.locator("#toasts .toast").filter(has_text="with the 3 notes saved in it")).to_be_visible(timeout=15000)
+    expect(page.locator(".confirm-box")).to_have_count(0)
     expect(page.locator("#pageTotal")).to_have_text("/ 2")
     expect(page.locator('#contPages .pg[data-page="2"] .textLayer')).to_contain_text("A page added later", timeout=15000)
     expect(page.locator("#notesList .card")).to_have_count(3)
@@ -291,10 +290,10 @@ def local_edits(browser, url, files):
     expect(page.locator("#notesList .card")).to_have_count(2)
     expect_stored(page, sha=files["documentId"], userDocs=1, marks=0)
 
-    # A revised PDF chosen together with its notes: cancelling the PDF skips its notes too.
-    sidecar = {"app": "PairedX", "schema": 1, "document": {"sha256": files["documentId"]}, "annotations": json.loads(files["laterNotes"])}
+    # A revised PDF (its pages moved) chosen together with its notes: cancelling the PDF skips its notes too.
+    sidecar = {"app": "PairedX", "schema": 1, "document": {"sha256": files["documentId"]}, "annotations": json.loads(files["reorderedNotes"])}
     page.locator("#fileInput").set_input_files([
-        {"name": "Later.pdf", "mimeType": "application/pdf", "buffer": base64.b64decode(files["later"])},
+        {"name": "Later.pdf", "mimeType": "application/pdf", "buffer": base64.b64decode(files["reordered"])},
         {"name": "Later.notes.json", "mimeType": "application/json", "buffer": json.dumps(sidecar).encode()}])
     expect(page.locator(".confirm-msg")).to_contain_text("is a different version of", timeout=15000)
     page.locator('.confirm-box [data-cd="0"]').click()

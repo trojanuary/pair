@@ -224,18 +224,19 @@ async function readOldPdfNotes(doc) {
   } finally { delete oldNotesReads[doc.id]; }
 }
 const sameBytes = (a, b) => Boolean(a && b && a.length === b.length && a.every((v, i) => v === b[i]));
-// Whether two PDFs of a paper show the same pages, in the same order: each page, drawn small without its
-// comments, looks the same, with the same size, crop and rotation. Their bytes can still differ: say, one
-// holds the Mac app's notes. If they can't be compared, they count as different.
-async function samePages(a, b) {
-  if (sameBytes(a, b)) return true;
+// Whether a document's notes still sit on the same content in another PDF of the paper: each page that
+// holds a note, drawn small without its comments, looks the same, with the same size, crop and rotation.
+// Other pages may change freely, and without notes there is nothing to check. Pages that can't be drawn
+// count as different.
+async function notesStillFit(docId, a, b) {
+  const pages = [...new Set(state.annotations.filter(n => docIdOf(n) === docId).map(n => n.page))];
+  if (!pages.length || sameBytes(a, b)) return true;
   setupWorker();
   let x, y;
   try {
     [x, y] = await Promise.all([a, b].map(bytes => pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise));
-    if (x.numPages !== y.numPages) return false;
-    if (x.numPages > 40) toast('Comparing ' + x.numPages + ' pages with the copy in your library…');
-    for (let n = 1; n <= x.numPages; n++) {
+    for (const n of pages) {
+      if (!(n <= x.numPages && n <= y.numPages)) return false;
       const [p, q] = await Promise.all([pagePicture(await x.getPage(n)), pagePicture(await y.getPage(n))]);
       if (p !== q) return false;
     }
@@ -331,18 +332,18 @@ async function openPdfFile(f, nativeFile) {
   // its notes come with it automatically.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
   const doc = dup || { id: uid('doc'), name, sha, kind: 'user', addedAt: nowISO(), lastOpened: nowISO(), pdfNotesRead: true };
-  // The file opened replaces the library's PDF: it may hold comments added in another app. If its pages
-  // differ (added, removed, moved or cropped, say in Preview), its notes replace the library's too, after
-  // asking, so every note stays on its page. Same pages: notes merge.
+  // The file opened replaces the library's PDF: it may hold comments added in another app. If the pages
+  // that hold the library's notes changed (removed, moved or cropped, say in Preview), its notes replace
+  // the library's too, after asking, so every note stays on its content. Otherwise notes merge.
   const stored = dup && await loadDocBytes(dup.id);
   const differs = Boolean(dup && !sameBytes(stored, buf));
-  const otherVersion = Boolean(differs && dup.kind !== 'sample' && !await samePages(stored, buf));
+  const otherVersion = Boolean(differs && dup.kind !== 'sample' && !await notesStillFit(dup.id, stored, buf));
   const reload = Boolean(nativeFile && dup && dup.diskRevision !== nativeFile.revision) || (!nativeFile && differs);
   const hasNotes = dup && state.annotations.some(a => docIdOf(a) === dup.id);
   if (reload && dup.diskRevision && hasNotes) {
     const accept = await confirmDialog('The PDF on disk has changed. Reload its saved notes and replace your local draft?', { okLabel: 'Reload PDF', cancelLabel: 'Keep draft' });
     if (!accept) return null;
-  } else if (otherVersion && hasNotes && !await confirmDialog('“' + name + '” is a different version of “' + dup.name + '” in your library: its pages differ. Open it instead? '
+  } else if (otherVersion && !await confirmDialog('“' + name + '” is a different version of “' + dup.name + '” in your library: the pages with your notes differ. Open it instead? '
     + 'Its pages and notes replace the ones you have now. To keep those, cancel and choose Save PDF with notes first.', { okLabel: 'Open this file' })) return null;
   if (!dup) state.docs.push(doc);
   // A paper opened from a shared .html and not yet saved to a file keeps its notes; the file's merge in.
@@ -419,16 +420,16 @@ async function importSharedHTML(f) {
   const sha = inPdf?.documentId || bundle.sha || await sha256Hex(bytes);
   const name = bundle.name || (f.name || 'Shared paper').replace(/\.annotated\.html?$/i, '').replace(/\.html?$/i, '') + '.pdf';
   // Content-address dedupe: same paper already in the library → reuse it and merge, else add it.
-  // The shared PDF replaces the library's: it may hold comments added in another app. If the pages differ
-  // (added, removed, moved or cropped), its notes replace the library's too; otherwise they merge. Ask
-  // first when notes would be replaced, or when the Mac app keeps the paper in a file: that file stays as
-  // it is, and Save asks where to keep the shared copy.
+  // The shared PDF replaces the library's: it may hold comments added in another app. If the pages that
+  // hold the library's notes changed (removed, moved or cropped), its notes replace the library's too;
+  // otherwise they merge. Ask first when notes would be replaced, or when the Mac app keeps the paper in a
+  // file: that file stays as it is, and Save asks where to keep the shared copy.
   const dup = sha && state.docs.find(d => d.sha === sha && !d.trashed);
   const stored = dup && await loadDocBytes(dup.id);
   const differs = Boolean(dup && !sameBytes(stored, bytes));
-  const otherVersion = differs && !await samePages(stored, bytes);
-  if (differs && (dup.fileToken || (otherVersion && state.annotations.some(a => docIdOf(a) === dup.id)))) {
-    const what = otherVersion ? 'a different version of “' + dup.name + '”: its pages differ. Open the shared version instead? Its pages and notes replace the ones you have now.'
+  const otherVersion = differs && !await notesStillFit(dup.id, stored, bytes);
+  if (differs && (dup.fileToken || otherVersion)) {
+    const what = otherVersion ? 'a different version of “' + dup.name + '”: the pages with your notes differ. Open the shared version instead? Its pages and notes replace the ones you have now.'
       : 'another copy of “' + dup.name + '”. Open the shared copy instead? Its notes are added to yours.';
     const keep = dup.fileToken ? ' “' + dup.name + '” stays as it is on your Mac, and Save asks where to keep the shared copy.'
       : ' To keep the notes you have now, cancel and choose Save PDF with notes first.';
