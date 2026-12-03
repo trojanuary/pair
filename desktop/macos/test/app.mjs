@@ -297,7 +297,7 @@ async function checkPublishedUpdate(app) {
   for (const arch of ['arm64', 'x64']) {
     const available = await updates.latestBuild(fetch, { number: 0 }, arch);
     if (!available.number) { console.log('No ' + arch + ' release is published yet.'); continue; }
-    assert.equal(available.url, 'https://github.com/trojanuary/pair/releases/download/mac-build-' + available.number + '/PairedX-mac-' + arch + '.zip');
+    assert.match(available.url, new RegExp('^https://github.com/trojanuary/pair/releases/download/mac-build-' + available.number + '/PairedX-mac-' + arch + '\\.(dmg|zip)$'));
     console.log('An older ' + arch + ' installation found published build ' + available.number + '.');
   }
 }

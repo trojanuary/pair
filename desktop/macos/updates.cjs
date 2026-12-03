@@ -14,9 +14,10 @@ async function latestBuild(fetch, installed, arch) {
     .sort((a, b) => b.number - a.number);
   for (const { number, release } of builds) {
     if (installed && number <= installed.number) return { current: true };
-    const name = 'PairedX-mac-' + arch + '.zip';
+    // Newer releases have a DMG installer; older ones only the ZIP.
+    const name = ['.dmg', '.zip'].map(type => 'PairedX-mac-' + arch + type).find(file => release.assets?.some(asset => asset.name === file));
     // Build the link from the validated tag instead of trusting a URL from the response.
-    if (release.assets?.some(asset => asset.name === name)) {
+    if (name) {
       return { number, url: 'https://github.com/' + repo + '/releases/download/' + release.tag_name + '/' + name };
     }
   }
@@ -30,7 +31,7 @@ async function checkForUpdates(fetch, installed, arch, dialog, shell) {
     if (build.url) {
       download = build.url;
       options = { message: 'PairedX build ' + build.number + ' is available.',
-        detail: 'Download the ZIP, open it, and move the new PairedX to Applications to replace this one. macOS asks you to confirm the first launch in System Settings → Privacy & Security.',
+        detail: 'Download it, open it, and move the new PairedX to Applications to replace this one. macOS asks you to confirm the first launch in System Settings → Privacy & Security.',
         buttons: ['Download', 'Later'], cancelId: 1 };
     } else {
       options = { message: build.current ? 'PairedX is up to date.' : 'There is no downloadable build for this Mac yet.' };

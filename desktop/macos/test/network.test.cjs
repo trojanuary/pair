@@ -50,6 +50,8 @@ test('update checks read published releases and ignore drafts, other tags and mi
   assert.deepEqual(await check([{ ...release(12), tag_name: 'v12' }, release(10)]), { current: true });
   assert.deepEqual(await check([release(12, { assets: [{ name: 'PairedX-mac-x64.zip' }] }), release(11)]), { number: 11, url: download(11) });
   assert.deepEqual(await check([release(3)], null), { number: 3, url: download(3) });
+  const withInstaller = release(13, { assets: [{ name: 'PairedX-mac-arm64.dmg' }, { name: 'PairedX-mac-arm64.zip' }] });
+  assert.deepEqual(await check([withInstaller]), { number: 13, url: download(13).replace(/zip$/, 'dmg') });
   assert.ok(urls.every(url => url === 'https://api.github.com/repos/trojanuary/pair/releases?per_page=30'));
   await assert.rejects(latestBuild(async () => new Response(null, { status: 503 }), installed, 'arm64'), /503/);
 });

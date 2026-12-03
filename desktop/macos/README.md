@@ -1,6 +1,6 @@
 # PairedX for Mac
 
-Open the [latest Mac release](https://github.com/trojanuary/pair/releases/latest) and download **PairedX-mac-arm64.zip** for an Apple silicon (M-series) Mac or **PairedX-mac-x64.zip** for an Intel Mac. **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the ZIP and move **PairedX** to **Applications**.
+Download [PairedX for Apple silicon](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg) (M-series Macs) or [for Intel](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg). **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the downloaded file and drag **PairedX** to **Applications**. The window also shows the first-launch steps below.
 
 ## Open PairedX the first time
 
