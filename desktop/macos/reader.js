@@ -59,7 +59,7 @@
       reader.wireTextDragging(document.getElementById('rdScroll'));
       const open = document.getElementById('newBtn');
       open.lastChild.textContent = ' Open PDF';
-      open.title = 'Open PDF';
+      open.title = 'Open a PDF, or a paper shared from the website (.html or .notes.json)';
       document.getElementById('fileInput').accept = 'application/pdf,.pdf';
       document.getElementById('btnSaveNotes').title = 'Save PDF';
       document.getElementById('btnImportNotes')?.remove();
@@ -67,6 +67,7 @@
         if (action === 'settings') return reader.openSettings();
         if (action === 'error') return reader.toast(value, 'err');
         if (action === 'open') return reader.openPdfFile(new File([value.bytes], value.name, { type: 'application/pdf' }), value);
+        if (action === 'import') return reader.openFiles([new File([value.bytes], value.name)]);
         if (action === 'share-html') {
           const doc = reader.current();
           if (!doc) return reader.toast('Open a PDF to share it.');

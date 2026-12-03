@@ -39,8 +39,8 @@ async function launch(test) {
     const page = await app.firstWindow();
     page.setDefaultTimeout(20000);
     page.on('pageerror', err => console.error('Reader error:', err.message));
-    await page.waitForFunction(() => document.getElementById('newBtn')?.title === 'Open PDF');
-    assert.equal(await page.locator('#pageTotal').innerText(), '/ 16');
+    await page.waitForFunction(() => document.getElementById('newBtn')?.title.startsWith('Open a PDF'));
+    await page.waitForFunction(() => document.getElementById('pageTotal').textContent === '/ 16');
     try { await test(app, page); }
     catch (error) { await page.screenshot({ path: path.join(fixture, 'failure.png') }).catch(() => {}); throw error; }
   } finally {
@@ -72,11 +72,15 @@ async function openFile(app, page, filename, hasText = true) {
   if (hasText) await page.locator('#contPages .pg[data-page="1"] .textLayer span').first().waitFor();
 }
 
-async function write(app, page) {
+async function samplePDF() {
   const sample = await fs.readFile(path.join(desktop, '../../assets/sample-pdf.js'), 'utf8');
   const encoded = sample.match(/^\s*window\.SAMPLE_PDF_B64\s*=\s*"([A-Za-z0-9+/=]+)"\s*;?\s*$/);
   assert.ok(encoded, 'Bundled BERT PDF is available');
-  await fs.writeFile(original, Buffer.from(encoded[1], 'base64'));
+  return Buffer.from(encoded[1], 'base64');
+}
+
+async function write(app, page) {
+  await fs.writeFile(original, await samplePDF());
   await openFile(app, page, original);
   // Replace only the upstream network response. The app still uses its own AI request path.
   await setKey(app, page, 'write-test-key');
@@ -226,6 +230,61 @@ async function checkOfflineOCR(app, page) {
   await page.waitForFunction(() => /OFFLINE\s*READER/i.test(document.querySelector('#contPages .textLayer')?.textContent), null, { timeout: 45000 });
 }
 
+// Files from the website open through File → Open…, several at a time like in the dialog.
+async function chooseFiles(app, filePaths) {
+  await app.evaluate(({ dialog, Menu }, filePaths) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths });
+    Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu.items.find(item => item.label === 'Open…').click();
+  }, filePaths);
+}
+
+// The fixture paper is the bundled BERT sample, so move the sample to the Trash first.
+async function trashSample(page) {
+  await page.locator('[data-trash="sample"]').dispatchEvent('click');
+  await page.locator('#toasts .toast').filter({ hasText: 'Moved' }).waitFor();
+}
+
+// The website shares a paper as one .annotated.html. "Shared paper.html" comes from the write phase,
+// made by the same export code as the website's Share as HTML.
+async function sharedHTML(app, page) {
+  const paper = await documents.readDocument(await fs.readFile(original));
+  await trashSample(page);
+  await chooseFiles(app, [path.join(fixture, 'Shared paper.html')]);
+  await page.locator('#toasts .toast').filter({ hasText: '2 notes loaded' }).waitFor();
+  await page.locator('#notesList .card.k-shot').click();
+  await page.locator('.card.sel img[src^="data:image/"]').first().waitFor();
+  // Opening the paper's PDF afterwards keeps those notes, and Save writes them into it.
+  const pdf = path.join(fixture, 'Shared paper.pdf');
+  await fs.writeFile(pdf, await samplePDF());
+  await chooseFiles(app, [pdf]);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('srw_state_v1')).docs.some(d => d.name === 'Shared paper.pdf'));
+  assert.equal(await page.locator('#notesList .card').count(), 2);
+  await page.locator('#btnSaveNotes').click();
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved Shared paper.pdf' }).waitFor();
+  const saved = await documents.readDocument(await fs.readFile(pdf));
+  assert.equal(saved.documentId, paper.documentId);
+  assert.deepEqual(saved.annotations.map(a => a.id).sort(), paper.annotations.map(a => a.id).sort());
+}
+
+// The website can also keep notes in a .notes.json next to the PDF. Opening both joins them.
+async function webNotes(app, page) {
+  const paper = await documents.readDocument(await fs.readFile(original));
+  const pdf = path.join(fixture, 'Web paper.pdf'), notes = path.join(fixture, 'Web paper.notes.json');
+  await fs.writeFile(pdf, await samplePDF());
+  await fs.writeFile(notes, JSON.stringify({ app: 'Source-Linked AI Reading Workspace', schema: 1,
+    document: { id: 'doc_web', sha256: paper.documentId, name: 'Web paper.pdf' }, annotations: paper.annotations }));
+  await trashSample(page);
+  await chooseFiles(app, [notes, pdf]);   // the PDF still opens first
+  await page.locator('#toasts .toast').filter({ hasText: '2 notes attached to “Web paper.pdf”' }).waitFor();
+  await page.locator('#notesList .card.k-ai').click();
+  await page.getByText(answer, { exact: false }).first().waitFor();
+  await page.locator('#btnSaveNotes').click();
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved Web paper.pdf' }).waitFor();
+  const saved = await documents.readDocument(await fs.readFile(pdf));
+  assert.equal(saved.documentId, paper.documentId);
+  assert.deepEqual(saved.annotations.map(a => a.id).sort(), paper.annotations.map(a => a.id).sort());
+}
+
 async function checkPublishedUpdate(app) {
   const message = await app.evaluate(({ dialog, Menu }) => new Promise(resolve => {
     dialog.showMessageBox = async options => { resolve(options.message); return { response: 1 }; };
@@ -242,10 +301,11 @@ async function checkPublishedUpdate(app) {
   }
 }
 
-if (!['write', 'read', 'both', 'review', 'external', 'updates', 'selection'].includes(phase)) throw new Error('Unknown app test phase');
+if (!['write', 'read', 'both', 'web', 'review', 'external', 'updates', 'selection'].includes(phase)) throw new Error('Unknown app test phase');
 if (['write', 'both', 'selection'].includes(phase)) await launch((app, page) => checkTextDragging(app, page, fixture, openFile));
 if (phase === 'write' || phase === 'both') await launch(write);
 if (phase === 'read' || phase === 'both') await launch(read);
+if (phase === 'web' || phase === 'both') { await launch(sharedHTML); await launch(webNotes); }
 if (phase === 'review') await launch((app, page) => review(app, page, { fixture, original, openFile }));
 if (phase === 'updates') await launch(checkPublishedUpdate);
 if (phase === 'external') await launch((app, page) => externalReview(app, page, { fixture, openFile }));

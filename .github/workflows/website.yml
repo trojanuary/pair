@@ -32,6 +32,7 @@ jobs:
       - run: python -m pip install playwright==1.62.0 reportlab==4.4.9
       - run: python -m playwright install --with-deps ${{ matrix.browser }}
       - run: python tests/pdf_selection.py --browser ${{ matrix.browser }}
+      - run: python tests/mac_notes.py --browser ${{ matrix.browser }}
 
   safari:
     # The real Safari app, driven by Apple's safaridriver. Playwright's WebKit above is close, not the same.

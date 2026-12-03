@@ -304,3 +304,16 @@ test('a figure sticky location is only taken from a sticky in the file, so a cra
   const saved = await PDFDocument.load(await writeDocument(opened.bytes, opened.documentId, opened.annotations));
   assert.equal(saved.getPages()[0].node.Annots().size(), 2, 'the outline and a fresh sticky beside it');
 });
+
+test('a figure note with a full-size screenshot is recovered when an editor drops the embedded file', async () => {
+  const source = await PDFDocument.create(); source.addPage([400, 600]);
+  const input = await source.save();
+  // About 300,000 characters, like a real capture. pdf-lib's decodeText() overflows on strings this long.
+  const screenshot = 'data:image/png;base64,' + require('node:crypto').randomBytes(220 * 1024).toString('base64');
+  const figure = { ...note, id: 'large-figure', source_type: 'screenshot', screenshot };
+  const pdf = await PDFDocument.load(await writeDocument(input, digest(input), [figure]));
+  pdf.catalog.delete(PDFName.of('Names')); pdf.catalog.delete(PDFName.of('PairedXWorkspace'));
+  const opened = await readDocument(await pdf.save());
+  assert.equal(opened.annotations.length, 1);
+  assert.equal(opened.annotations[0].screenshot, screenshot);
+});

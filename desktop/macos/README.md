@@ -12,7 +12,9 @@ PairedX is not yet signed with an Apple Developer ID, so macOS blocks the first 
 
 The button appears for about an hour after the blocked attempt. Repeat these steps after you download a new version. Apple explains the check in [Safely open apps on your Mac](https://support.apple.com/102445). Each release links to the GitHub Actions run that built and tested it from this repository.
 
-Open a PDF from Finder, the sidebar, or **File → Open PDF**. Use **⌘S** to save the paper and its notes together. **⇧⌘S** saves a copy. The bundled BERT sample asks for a destination on its first save.
+Open a PDF from Finder, the sidebar, or **File → Open…**. Use **⌘S** to save the paper and its notes together. **⇧⌘S** saves a copy. The bundled BERT sample asks for a destination on its first save.
+
+To continue notes from the website, choose **File → Open…** and select the `.annotated.html` it shared, or the PDF together with its `.notes.json`. You can also drag them onto the window. **⌘S** then saves the notes into a PDF. PDFs saved here open on the website with their notes.
 
 Choose **File → Share as HTML…** to export a read-only copy of the paper, notes and math that opens offline in a browser.
 

@@ -38,6 +38,10 @@ jobs:
       - run: node test/app.mjs write
         env:
           PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
+      - name: Open a paper shared from the website, as .annotated.html and as PDF + .notes.json
+        run: node test/app.mjs web
+        env:
+          PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX-darwin-x64/PairedX.app/Contents/MacOS/PairedX
       - name: Check AI credential handling, note types and exports
         run: node test/app.mjs review
         env:
