@@ -3556,16 +3556,18 @@ function wire() {
   // The packaged Mac reader installs its own mouse selection handler.
   if (!window.PairedXMac) wireTextDragging($('#rdScroll'));
   // selection popover
-  document.addEventListener('mouseup', e => { const t = e.target; if (t && t.nodeType === 1 && t.closest('#selPop')) return; setTimeout(onTextSelect, 0); });
+  // Never act on a selection while the mouse button is down: mid-drag, the highlight tool would
+  // commit a partial selection before the reader let go.
+  let touching = 0, held = false, selTimer = null;   // touching is read off e.touches, so a dropped touchend can't wedge it
+  document.addEventListener('mousedown', () => { held = true; }, true);
+  document.addEventListener('mouseup', () => { held = false; }, true);   // capture: runs before the bubble handler below
+  // Check the selection once the release has finished. On a busy page the browser can handle the
+  // next mousedown and drag before this timer runs, so it re-checks `held` when it fires.
+  document.addEventListener('mouseup', e => { const t = e.target; if (t && t.nodeType === 1 && t.closest('#selPop')) return; setTimeout(() => { if (!held) onTextSelect(); }, 0); });
   // iOS dispatches `mouseup` only for taps: a long-press that makes a selection is consumed by the
   // selection UI, so `mouseup` alone never surfaces Highlight/Note/Ask AI on a phone. Key off
   // `selectionchange` too — debounced, since it fires on every nudge of a selection handle.
-  // Never act while the pointer is still down: mid-drag, `selectionchange` fires on every character,
-  // and the highlight tool would commit a partial selection before the reader let go.
-  let touching = 0, held = false, selTimer = null;   // touching is read off e.touches, so a dropped touchend can't wedge it
   const scheduleSel = ms => { clearTimeout(selTimer); selTimer = setTimeout(() => { if (!touching && !held) onTextSelect(); }, ms); };
-  document.addEventListener('mousedown', () => { held = true; }, true);
-  document.addEventListener('mouseup', () => { held = false; }, true);   // capture: runs before the bubble handler above
   document.addEventListener('touchstart', e => { touching = e.touches.length; }, { passive: true });
   const liftTouch = e => {
     touching = e.touches.length;

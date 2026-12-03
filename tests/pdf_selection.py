@@ -254,6 +254,35 @@ def check_caret_fallbacks(browser, url):
             expect(page.locator("#spHi")).to_be_visible()
 
 
+# Make the page behave as if it were busy: a zero-delay timer queued while a mouseup is handled
+# runs 300 ms late, after the next mousedown and drag, which is what Chrome does under load.
+LATE_RELEASE_TIMERS = """
+  const realTimeout = window.setTimeout;
+  let releasing = false;
+  addEventListener('mouseup', () => { releasing = true; realTimeout(() => { releasing = false; }); }, true);
+  window.setTimeout = (fn, ms, ...rest) => realTimeout(fn, releasing && !ms ? 300 : ms, ...rest);
+"""
+
+
+def check_busy_page(browser, url):
+    """The selection check queued by clicking the highlighter can run after the next drag has begun.
+    It must not turn the half-made selection into a highlight, or into a duplicate on release."""
+    page = browser.new_page(viewport={"width": 1460, "height": 940})
+    page.add_init_script(LATE_RELEASE_TIMERS)
+    layer = open_paper(page, url)
+    page.locator("#toolHi").click()
+    journal, _, journal_y, _ = box(layer, "Annual meeting,")
+    _, january, january_y, _ = box(layer, "January 2017.")
+    page.mouse.move(journal - 8, journal_y)
+    page.mouse.down()
+    move(page, january + 25, january_y)
+    page.wait_for_timeout(450)  # past the late timer
+    expect_notes(page, 0)
+    page.mouse.up()
+    expect_notes(page, 1)
+    page.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=["chromium", "firefox", "webkit", "all"], default="all")
@@ -271,6 +300,8 @@ def main():
                 check_mouse(page, url)
                 assert not errors, errors
                 print(f"{name} {browser.version} passed drag, reverse, save, reopen, double-click and rotated text", flush=True)
+                check_busy_page(browser, url)
+                print(f"{name} passed a late selection check during the next drag", flush=True)
                 if name in ("chromium", "webkit"):
                     check_touch(browser, url)
                     print(f"{name} passed touch input and the mobile highlight toolbar", flush=True)
