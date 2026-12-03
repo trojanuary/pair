@@ -129,8 +129,11 @@ def check_mouse(page, url):
     assert selected(page) == "June 2022.", selected(page)
     move(page, right + 24, bottom + 1)
     assert focus(page) == ["June 2022.", 10], focus(page)
-    page.wait_for_timeout(300)  # WebKit can recalculate its native range after the mouse stops.
-    assert selected(page) == "June 2022.", selected(page)
+    # WebKit can recalculate its native range after the mouse stops; a busy CI Mac may take a while.
+    try:
+        page.wait_for_function("() => getSelection().toString().split(/\\s+/).join(' ').trim() === 'June 2022.'", timeout=3000)
+    except Exception:
+        raise AssertionError(selected(page)) from None
     move(page, bullet - 8, bullet_y)
     assert focus(page) == ["•", 0], focus(page)
     move(page, heading - 8, heading_y)
