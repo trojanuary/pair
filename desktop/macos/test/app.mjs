@@ -164,7 +164,8 @@ async function checkHTMLShare(app, page) {
       return { canceled: false, filePath: destination };
     };
   }, file);
-  await page.locator('#btnShareHtml').click();   // the sidebar button the website has too
+  // The sidebar button the website has too. A small screen keeps the sidebar as a closed drawer.
+  await page.locator('#btnShareHtml').dispatchEvent('click');
   await page.locator('#toasts .toast').filter({ hasText: 'Saved Shared paper.html' }).waitFor();
   assert.deepEqual(await fs.readFile(original), savedPDF);
 
@@ -278,7 +279,7 @@ async function webNotes(app, page) {
   await page.locator('#toasts .toast').filter({ hasText: '2 notes attached to “Web paper.pdf”' }).waitFor();
   await page.locator('#notesList .card.k-ai').click();
   await page.getByText(answer, { exact: false }).first().waitFor();
-  await page.locator('#btnSavePdf').click();   // the sidebar button the website has too
+  await page.locator('#btnSavePdf').dispatchEvent('click');   // the sidebar button the website has too
   await page.locator('#toasts .toast').filter({ hasText: 'Saved Web paper.pdf' }).waitFor();
   const saved = await documents.readDocument(await fs.readFile(pdf));
   assert.equal(saved.documentId, paper.documentId);
