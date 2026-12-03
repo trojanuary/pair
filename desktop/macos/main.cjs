@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, safeStorage, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { documentFiles, replaceFile } = require('./files.cjs');
@@ -114,7 +114,9 @@ else {
     const userData = app.getPath('userData');
     await fs.mkdir(userData, { recursive: true });
     files = await documentFiles(userData);
-    const keys = providerKeys(path.join(userData, 'provider-keys.bin'), safeStorage);
+    // Earlier builds kept keys encrypted with the keychain (see providers.cjs). Those must be entered again.
+    await fs.rm(path.join(userData, 'provider-keys.bin'), { force: true });
+    const keys = providerKeys(path.join(userData, 'provider-keys.json'));
     const network = session.fromPartition('pairedx-outbound');
     const fetch = (url, options) => network.fetch(url, options);
     // The reader, its workers and local PDF content have no internet access.

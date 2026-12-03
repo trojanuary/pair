@@ -13,10 +13,13 @@ function compatibleBase(value) {
   return url.href.replace(/\/+$/, '');
 }
 
-function providerKeys(filename, storage) {
+// Keys are kept in a file only this Mac account can read, not in the keychain. PairedX is not signed
+// with an Apple Developer ID, so macOS treats every update as a new app and asks for the login
+// password before it reads a keychain item; choosing Deny there left saved keys unusable.
+function providerKeys(filename) {
   async function read() {
     const bytes = await readOptional(filename);
-    return bytes ? JSON.parse(storage.decryptString(bytes)) : {};
+    return bytes ? JSON.parse(bytes) : {};
   }
   const status = keys => ({ openrouter: !!keys.openrouter, compat: !!(keys.compat && keys.compatBase) });
   return {
@@ -32,10 +35,7 @@ function providerKeys(filename, storage) {
         throw new Error('Enter a key for the new endpoint, or clear the saved key.');
       }
       if (!next.openrouter && !next.compat) await fs.rm(filename, { force: true });
-      else if (JSON.stringify(next) !== JSON.stringify(saved)) {
-        if (!storage.isEncryptionAvailable()) throw new Error('Unlock your Mac keychain to save an API key.');
-        await replaceFile(filename, storage.encryptString(JSON.stringify(next)));
-      }
+      else if (JSON.stringify(next) !== JSON.stringify(saved)) await replaceFile(filename, JSON.stringify(next), 0o600);
       return status(next);
     },
     async forRequest(provider) {

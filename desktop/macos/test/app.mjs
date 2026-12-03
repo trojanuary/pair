@@ -27,6 +27,8 @@ await fs.mkdir(fixture, { recursive: true });
 
 async function launch(test) {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'pairedx-app-'));
+  // Earlier builds kept keys in the keychain. Their key file must not stop anyone saving a key.
+  await fs.writeFile(path.join(profile, 'provider-keys.bin'), 'encrypted by an earlier build');
   const log = path.join(profile, 'network-trace.json');
   const checkingGitHub = phase === 'updates';
   const resolver = checkingGitHub ? 'MAP * ~NOTFOUND, EXCLUDE api.github.com' : 'MAP * ~NOTFOUND';
@@ -35,7 +37,6 @@ async function launch(test) {
   if (!packed) args.unshift(path.join(desktop, 'dist/app'));
   const app = await electron.launch({ executablePath: packed || require('electron'), args, timeout: 45000 });
   try {
-    if (process.platform === 'linux') await app.evaluate(({ safeStorage }) => safeStorage.setUsePlainTextEncryption(true));
     const page = await app.firstWindow();
     page.setDefaultTimeout(20000);
     page.on('pageerror', err => console.error('Reader error:', err.message));

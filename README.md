@@ -31,7 +31,7 @@ PairedX is a reading workspace for papers and reports, available in a browser an
 - **Notes re-attach by content** — a PDF is identified by the SHA-256 of its bytes, so the same paper opened under a different name, folder, or machine picks its notes back up automatically.
 - **Continuous or single-page** reading, with find-in-document, filters, and tags.
 - **Scanned PDFs get OCR'd on-device** — an image-only PDF is auto-detected; one tap runs OCR **on your device** (nothing uploaded) and rebuilds a real text layer, so find, highlights, and the AI work like a normal text PDF. Results cache, so it runs once.
-- **Bring your own model** — OpenRouter (default) or any OpenAI-compatible endpoint. The website stores your personal key in the browser. The Mac app encrypts saved keys using the macOS Keychain.
+- **Bring your own model** — OpenRouter (default) or any OpenAI-compatible endpoint. The website stores your personal key in the browser. The Mac app keeps saved keys in a file only your Mac account can read.
 - **Portable web notes** — notes stay in the browser and can auto-save to a folder as `<doc>.notes.json` (Chrome/Edge), so they travel with the PDF (great for Drive folders and other machines). Export/Import works in any browser.
 - **Fully customizable prompts** — edit every system prompt and even the agent’s tool descriptions in **Settings → Templates**, and export/import them as JSON.
 
@@ -191,7 +191,7 @@ make_sample_pdf.py    # generates the sample paper
 - **Your library stays local.** The web reader stores papers and notes in your browser and any notes folder you choose. The Mac app keeps a local working copy and writes annotations into the PDF when you save.
 - **Notes stay local until you ask the AI.** Plain notes never leave your device, even ones phrased as questions. Only **Ask AI**, the document question box, a screenshot capture, or an `@ai` mention sends your question *plus the passage or figure you selected* to your model provider. For a harder question the agent may also send text from other pages. The website uses its `/api` proxy, which doesn't store requests. The Mac app connects directly to your provider with your own key. The provider processes requests under its own policy — on OpenRouter you can tighten data retention in your account settings.
 - **Web search is off by default.** Turn on **Settings → AI & Tools → Allow external web search** to let the model search the web while it answers.
-- **Personal keys** stay in browser storage on the web and are sent per request as an override. On Mac, the macOS Keychain protects the encrypted keys. Exported PDFs and shared HTML omit provider keys.
+- **Personal keys** stay in browser storage on the web and are sent per request as an override. On Mac, they stay in a file only your account can read. The app doesn't use the Keychain: it isn't signed with an Apple Developer ID, so macOS would ask for your login password after every update. Exported PDFs and shared HTML omit provider keys.
 - **Website analytics** use cookieless Vercel Web Analytics. The Mac reader runs offline until you request AI or check GitHub for updates.
 
 ## Security
