@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { PDFDocument, PDFName, PDFArray, PDFHexString, degrees } = require('pdf-lib');
+const { deflateSync } = require('node:zlib');
+const { PDFDocument, PDFName, PDFArray, PDFHexString, PDFString, degrees } = require('pdf-lib');
 const { readDocument, writeDocument, digest } = require('../documents.cjs');
 const { documentFiles } = require('../files.cjs');
 
@@ -282,3 +283,24 @@ for (const recover of [false, true]) for (const keepOutline of [false, true]) {
     }
   });
 }
+
+test('a figure sticky location is only taken from a sticky in the file, so a crafted one cannot block saving', async () => {
+  const source = await PDFDocument.create(); source.addPage([400, 600]);
+  const input = await source.save();
+  const figure = { ...note, id: 'crafted-figure', source_type: 'screenshot', screenshot: 'data:image/png;base64,YQ==' };
+  const pdf = await PDFDocument.load(await writeDocument(input, digest(input), [figure]));
+  // Keep only the unpaired outline, carrying its own copy of the note with a sticky on a missing page.
+  const marks = pdf.getPages()[0].node.Annots();
+  const outline = marks.lookup(0);
+  assert.equal(outline.lookup(PDFName.of('Subtype')).toString(), '/Square');
+  marks.remove(1);
+  outline.delete(PDFName.of('PairedXFigurePair'));
+  outline.delete(PDFName.of('IRT'));
+  const crafted = { ...figure, nativeFigureComment: { page: 99, rect: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 } } };
+  outline.set(PDFName.of('PairedXNoteData'), PDFString.of(deflateSync(JSON.stringify(crafted)).toString('base64')));
+  pdf.catalog.delete(PDFName.of('Names')); pdf.catalog.delete(PDFName.of('PairedXWorkspace'));
+  const opened = await readDocument(await pdf.save());
+  assert.equal(opened.annotations[0].nativeFigureComment, undefined);
+  const saved = await PDFDocument.load(await writeDocument(opened.bytes, opened.documentId, opened.annotations));
+  assert.equal(saved.getPages()[0].node.Annots().size(), 2, 'the outline and a fresh sticky beside it');
+});

@@ -180,7 +180,7 @@ async function readDocument(bytes) {
       if (primary && !comment) note.nativeFigurePart = 'outline';
       else if (!primary && comment) note.nativeFigurePart = 'comment';
       else delete note.nativeFigurePart;
-    }
+    } else delete note.nativeFigureComment;   // only a sticky read from this file may place one
     // Compare both marks against the original thread before applying either edit.
     // An unchanged outline must not undo a change made in Preview's sidebar.
     const change = edits.get(id);
