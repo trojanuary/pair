@@ -9,15 +9,15 @@ const { latestBuild } = require('../updates.cjs');
 test('a key is required before networking and a compatible key is bound to its saved endpoint', async t => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'pairedx-keys-'));
   t.after(() => fs.rm(folder, { recursive: true, force: true }));
-  // Native encryption is exercised by the packaged app. This unit checks endpoint binding and migration.
   const file = path.join(folder, 'keys');
-  const keys = providerKeys(file, { encryptString: s => Buffer.from(s), decryptString: b => b.toString(), isEncryptionAvailable: () => true });
+  const keys = providerKeys(file);
   const noNetwork = () => assert.fail('network used without a configured key');
   for (const kind of ['text', 'image']) await assert.rejects(requestAI(kind, { provider: 'openrouter', userKey: 'ignored' }, keys, noNetwork), /own provider key/);
   await fs.writeFile(file, JSON.stringify({ openrouter: 'existing', compat: 'legacy' }));
   assert.deepEqual(await keys.status(), { openrouter: true, compat: false });
   await assert.rejects(requestAI('text', { provider: 'compat' }, keys, noNetwork), /own provider key/);
   await keys.update({ compat: 'mine', compatBase: 'https://provider.example/v1' });
+  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
   await assert.rejects(keys.update({ compatBase: 'https://another.example' }), /new endpoint/);
   await assert.rejects(keys.update({ compat: 'mine', compatBase: 'http://provider.example' }), /HTTPS/);
   const request = { provider: 'compat', baseUrl: 'https://another.example', model: 'custom', user: 'Paper question' };

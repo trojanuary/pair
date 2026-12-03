@@ -56,7 +56,7 @@
         input.autocomplete = 'off';
       }
       modal.querySelector('.set-foot').textContent = 'Choose Ask AI, ask about the document, or type @ai in a note to send a request to your default provider.';
-      modal.querySelector('[data-pane="ai"] .hint').textContent = 'Saved keys are encrypted using the Mac keychain. Clear a key field and save to remove it.';
+      modal.querySelector('[data-pane="ai"] .hint').textContent = 'Saved keys stay on this Mac, in a file only your account can read. Clear a key field and save to remove it.';
     },
     start(api) {
       reader = api;

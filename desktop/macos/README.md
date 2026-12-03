@@ -24,7 +24,7 @@ Reading, highlighting, notes, screenshots, English OCR, saving and sharing work 
 
 Your Mac sends AI requests directly to OpenRouter using your key. Depending on what you ask, the model can receive the question, conversation, selected passage, screenshot or text from other pages. The app supports document tools, vision, diagrams and generated images. Turn on **Allow external web search** in Settings to let OpenRouter search. You can also configure your own compatible API endpoint and models. Capabilities depend on the chosen models and provider.
 
-Saved keys are encrypted using the macOS Keychain. Clear a key field and save to remove it. The reader shows a masked placeholder for a stored key.
+Saved keys stay on the Mac, in a file only your account can read (`provider-keys.json` in PairedX's Application Support folder). Clear a key field and save to remove it. The reader shows a masked placeholder for a stored key.
 
 Choose **PairedX → Check for Updates…** to look up the newest release on GitHub. If one is available, **Download** fetches the installer for your Mac. Drag the new PairedX to Applications to replace the old one, and allow the first launch as described above. Checking is manual. GitHub receives a request for the release list without your paper, notes or provider key.
 

@@ -34,7 +34,7 @@ export async function review(app, page, { fixture, original, openFile }) {
   const originalBytes = await fs.readFile(original);
   const sentinel = 'test-credential-' + randomUUID();
   const profile = await app.evaluate(({ app }) => app.getPath('userData'));
-  const keyFile = path.join(profile, 'provider-keys.bin');
+  const keyFile = path.join(profile, 'provider-keys.json');
   assert.deepEqual(await page.evaluate(() => window.pairedxFiles.providerStatus()), { openrouter: false, compat: false });
   // Keep all reader and provider code live. Substitute responses at the final HTTPS boundary.
   await app.evaluate(({ session }, marker) => {
@@ -93,7 +93,8 @@ export async function review(app, page, { fixture, original, openFile }) {
   await page.locator('#mCancel').click();
   assert.equal(await app.evaluate(() => globalThis.reviewCalls.length), 0);
   await setKey(app, page, sentinel, true);
-  assert.equal((await fs.readFile(keyFile)).includes(sentinel), false);
+  assert.equal((await fs.stat(keyFile)).mode & 0o777, 0o600);
+  await assert.rejects(fs.stat(path.join(profile, 'provider-keys.bin')), { code: 'ENOENT' });
   await send('Ask reader@ai.example about this later?');
   await page.getByText('Ask reader@ai.example about this later?', { exact: true }).first().waitFor();
   assert.equal(await app.evaluate(() => globalThis.reviewCalls.length), 0);
