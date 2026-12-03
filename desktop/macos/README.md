@@ -52,6 +52,8 @@ The output is `dist/PairedX-darwin-<arch>/PairedX.app` and `dist/PairedX-mac-<ar
 
 Each saved PDF carries standard page annotations and a versioned embedded file containing that paper’s editable PairedX notes, replies, tags, and images. The document ID stays stable across edits and renames. On open, the reader restores the workspace and draws its own editable marks. Standard comments carry a plain-text conversation. A screenshot note appears as a rectangle. Other readers can edit the comment text, delete a mark, or add their own notes. PairedX preserves those edits on the next save. Each native PairedX annotation also carries a compressed copy of its thread and images. This lets the app recover surviving notes after Apple PDFKit rewrites the PDF and drops the document-level attachment.
 
+When reopening a PDF edited elsewhere, surviving marks follow their current pages after page insertion, deletion or reordering. Highlight and figure positions are restored from the native annotations, including on rotated or cropped pages. A figure's sticky comment can move independently of its captured region. If a mark or its page was deleted, its thread remains in the embedded workspace without recreating the mark or blocking a save.
+
 The app keeps a local working copy. Saving writes a temporary sibling file, checks the original for changes, and replaces it atomically. Use **Save As** if the original is read-only or has changed in another app. Open an unlocked copy of an encrypted PDF to edit it.
 
 ## Find your notes in Apple Preview

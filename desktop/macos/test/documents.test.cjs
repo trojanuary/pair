@@ -170,3 +170,115 @@ test('a figure discussion stays one editable thread across native sticky edits, 
     }
   }
 });
+
+async function pageEditFixture() {
+  const pdf = await PDFDocument.create();
+  for (let i = 0; i < 3; i++) pdf.addPage([400, 600]).drawText('Page ' + (i + 1));
+  const bytes = await pdf.save();
+  return writeDocument(bytes, digest(bytes), [{ ...note, page: 2 }]);
+}
+const nativeRect = mark => mark.lookup(PDFName.of('Rect'), PDFArray).asArray().map(n => n.asNumber());
+const closeRect = (actual, expected) => {
+  assert.equal(actual.length, expected.length);
+  actual.forEach((n, i) => assert.ok(Math.abs(n - expected[i]) < 1e-7, `${actual} != ${expected}`));
+};
+
+for (const recover of [false, true]) {
+  for (const operation of ['delete-before', 'insert-before', 'reorder']) {
+    test(`native note follows page ${operation}, metadata recovery=${recover}`, async () => {
+      const pdf = await PDFDocument.load(await pageEditFixture());
+      let expected;
+      if (operation === 'delete-before') { pdf.removePage(0); expected = 1; }
+      if (operation === 'insert-before') { pdf.insertPage(0, [400, 600]); expected = 3; }
+      if (operation === 'reorder') {
+        const annotated = pdf.getPages()[1]; pdf.removePage(1); pdf.insertPage(0, annotated); expected = 1;
+      }
+      if (recover) { pdf.catalog.delete(PDFName.of('Names')); pdf.catalog.delete(PDFName.of('PairedXWorkspace')); }
+      let bytes = await pdf.save();
+      for (let repeat = 0; repeat < 2; repeat++) {
+        const opened = await readDocument(bytes);
+        assert.equal(opened.annotations[0].page, expected);
+        bytes = await writeDocument(opened.bytes, opened.documentId, opened.annotations);
+        const saved = await PDFDocument.load(bytes);
+        assert.equal(saved.getPages()[expected - 1].node.Annots().size(), 1);
+        assert.equal(saved.getPages().reduce((sum, p) => sum + (p.node.Annots()?.size() || 0), 0), 1);
+      }
+    });
+  }
+}
+
+test('deleting the annotated page retains the thread without recreating a mark or blocking save', async () => {
+  const pdf = await PDFDocument.load(await pageEditFixture());
+  pdf.removePage(2); pdf.removePage(1);
+  let bytes = await pdf.save();
+  for (let repeat = 0; repeat < 2; repeat++) {
+    const opened = await readDocument(bytes);
+    assert.equal(opened.annotations[0].nativeMarkRemoved, true);
+    assert.deepEqual(opened.annotations[0].messages, note.messages);
+    bytes = await writeDocument(opened.bytes, opened.documentId, opened.annotations);
+    assert.equal((await PDFDocument.load(bytes)).getPages()[0].node.Annots()?.size() || 0, 0);
+  }
+});
+
+for (const rotation of [0, 90, 180, 270]) for (const recover of [false, true]) {
+  test(`native geometry edits survive rotation=${rotation}, metadata recovery=${recover}`, async () => {
+    const original = await PDFDocument.create();
+    const sheet = original.addPage([400, 600]);
+    sheet.setCropBox(20, 30, 300, 450); sheet.setRotation(degrees(rotation));
+    const input = await original.save();
+    const figure = { ...note, id: 'moved-figure', source_type: 'screenshot', screenshot: 'data:image/png;base64,YQ==' };
+    const pdf = await PDFDocument.load(await writeDocument(input, digest(input), [note, figure]));
+    const marks = pdf.getPages()[0].node.Annots();
+    const rectangles = { Highlight: [80, 90, 190, 140], Square: [120, 180, 260, 270], Text: [40, 300, 56, 316] };
+    for (let i = 0; i < marks.size(); i++) {
+      const mark = marks.lookup(i), kind = mark.lookup(PDFName.of('Subtype')).toString().slice(1);
+      mark.set(PDFName.of('Rect'), pdf.context.obj(rectangles[kind]));
+      if (kind === 'Highlight') mark.set(PDFName.of('QuadPoints'), pdf.context.obj([80, 140, 190, 140, 80, 90, 190, 90]));
+    }
+    if (recover) { pdf.catalog.delete(PDFName.of('Names')); pdf.catalog.delete(PDFName.of('PairedXWorkspace')); }
+    let bytes = await pdf.save();
+    for (let repeat = 0; repeat < 2; repeat++) {
+      const opened = await readDocument(bytes);
+      assert.equal(opened.annotations.find(n => n.id === figure.id).screenshot, figure.screenshot);
+      bytes = await writeDocument(opened.bytes, opened.documentId, opened.annotations);
+      const saved = await PDFDocument.load(bytes), restored = saved.getPages()[0].node.Annots();
+      assert.equal(restored.size(), 3);
+      for (let i = 0; i < restored.size(); i++) {
+        const mark = restored.lookup(i), kind = mark.lookup(PDFName.of('Subtype')).toString().slice(1);
+        closeRect(nativeRect(mark), rectangles[kind]);
+      }
+    }
+  });
+}
+
+for (const recover of [false, true]) for (const keepOutline of [false, true]) {
+  test(`a figure sticky moved to another page stays independent, outline=${keepOutline}, recovery=${recover}`, async () => {
+    const source = await PDFDocument.create(); source.addPage([400, 600]); source.addPage([400, 600]);
+    const input = await source.save();
+    const figure = { ...note, source_type: 'screenshot', screenshot: 'data:image/png;base64,YQ==' };
+    const pdf = await PDFDocument.load(await writeDocument(input, digest(input), [figure]));
+    const first = pdf.getPages()[0], second = pdf.getPages()[1], marks = first.node.Annots();
+    const sticky = marks.get(1);
+    marks.remove(1);
+    if (!keepOutline) marks.remove(0);
+    pdf.context.lookup(sticky).set(PDFName.of('P'), second.ref);
+    pdf.context.lookup(sticky).set(PDFName.of('Rect'), pdf.context.obj([200, 300, 220, 320]));
+    second.node.addAnnot(sticky);
+    if (recover) { pdf.catalog.delete(PDFName.of('Names')); pdf.catalog.delete(PDFName.of('PairedXWorkspace')); }
+    let bytes = await pdf.save();
+    for (let repeat = 0; repeat < 2; repeat++) {
+      const opened = await readDocument(bytes);
+      const restored = opened.annotations[0];
+      assert.equal(restored.page, keepOutline ? 1 : 2);
+      assert.deepEqual(restored.rects, figure.rects, 'The sticky is not the captured region');
+      assert.equal(restored.screenshot, figure.screenshot);
+      bytes = await writeDocument(opened.bytes, opened.documentId, opened.annotations);
+      const output = await PDFDocument.load(bytes), pages = output.getPages();
+      assert.equal(pages[0].node.Annots()?.size() || 0, keepOutline ? 1 : 0);
+      assert.equal(pages[1].node.Annots().size(), 1);
+      const comment = pages[1].node.Annots().lookup(0);
+      closeRect(nativeRect(comment), [200, 300, 220, 320]);
+      assert.equal(comment.get(PDFName.of('P')), pages[1].ref);
+    }
+  });
+}

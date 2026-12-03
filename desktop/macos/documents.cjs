@@ -124,9 +124,10 @@ async function readDocument(bytes) {
   }
 
   const notes = new Map(data.annotations.map(note => [note.id, note]));
-  const found = new Set(), removed = new Map(), sharedPayloads = new Set(), edits = new Map();
+  const found = new Set(), removed = new Map(), sharedPayloads = new Set(), edits = new Map(), locations = new Map();
   const paired = new Set(Array.isArray(data.figureNotes) ? data.figureNotes : []);
-  for (const page of pdf.getPages()) {
+  const pages = pdf.getPages();
+  for (const [index, page] of pages.entries()) {
     const annots = page.node.Annots();
     for (let i = (annots?.size() || 0) - 1; i >= 0; i--) {
       const ref = annots.get(i);
@@ -139,6 +140,8 @@ async function readDocument(bytes) {
       const id = figureId || mark.lookup(noteIdKey)?.decodeText?.() || (name.startsWith(prefix) && name.slice(prefix.length));
       const note = notes.get(id);
       if (!note || (mark.has(markKey) && mark.lookup(markKey)?.decodeText?.() !== data.documentId)) continue;
+      if (!locations.has(id)) locations.set(id, {});
+      locations.get(id)[isComment ? 'comment' : 'primary'] = { page: index + 1, rects: readMarkRects(page, mark) };
       if (isComment || mark.has(figurePairKey)) paired.add(id);
       const contents = mark.lookup(key('Contents'))?.decodeText?.() || '';
       if (contents.replace(/\r\n?/g, '\n') !== nativeComment(note).replace(/\r\n?/g, '\n')) {
@@ -158,7 +161,22 @@ async function readDocument(bytes) {
     const primary = found.has(primaryPrefix + id), comment = found.has(figurePrefix + id);
     if (primary || comment) delete note.nativeMarkRemoved;
     else note.nativeMarkRemoved = true;
+    // The native mark, not the old workspace page number, follows page edits in other readers.
+    // A figure's small sticky is independent of its captured region; never use it as that region.
+    const location = locations.get(id);
+    const anchor = location?.primary || location?.comment;
+    if (anchor) note.page = anchor.page;
+    if (location?.primary?.rects && !sameRects(location.primary.rects, noteRects(note))) {
+      note.rects = location.primary.rects;
+    }
     if (paired.has(id)) {
+      const sticky = location?.comment;
+      if (sticky?.rects) {
+        const expected = rectFromPDF(pages[note.page - 1], figureCommentBounds(pages[note.page - 1], noteRects(note)));
+        if (sticky.page !== note.page || !sameRects(sticky.rects, [expected])) {
+          note.nativeFigureComment = { page: sticky.page, rect: sticky.rects[0] };
+        } else delete note.nativeFigureComment;
+      } else delete note.nativeFigureComment;
       if (primary && !comment) note.nativeFigurePart = 'outline';
       else if (!primary && comment) note.nativeFigurePart = 'comment';
       else delete note.nativeFigurePart;
@@ -192,11 +210,15 @@ async function readDocument(bytes) {
 }
 
 // PairedX rectangles are fractions of the displayed PDF.js viewport, including page rotation.
-function pointOnPage(page, u, v) {
+function pageBounds(page) {
   const c = page.getCropBox(), m = page.getMediaBox();
   const x = Math.max(c.x, m.x), y = Math.max(c.y, m.y);
   const right = Math.min(c.x + c.width, m.x + m.width), top = Math.min(c.y + c.height, m.y + m.height);
   const w = right - x, h = top - y;
+  return { x, y, right, top, w, h };
+}
+function pointOnPage(page, u, v) {
+  const { x, y, right, top, w, h } = pageBounds(page);
   switch ((page.getRotation().angle % 360 + 360) % 360) {
     case 90: return [x + v * w, y + u * h];
     case 180: return [right - u * w, y + v * h];
@@ -205,24 +227,80 @@ function pointOnPage(page, u, v) {
   }
 }
 
-function addMark(pdf, page, note, documentId, parents, paired) {
-  const rects = (note.rects || []).filter(r => r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0);
-  const kind = note.source_type === 'screenshot' ? 'Square' : note.source_type === 'text' && rects.length ? 'Highlight' : 'Text';
-  if (!rects.length) rects.push({ x: 0.035, y: 0.035, w: 0.025, h: 0.025 });
-  const points = rects.flatMap(({ x, y, w, h }) => [pointOnPage(page, x, y), pointOnPage(page, x + w, y),
-    pointOnPage(page, x, y + h), pointOnPage(page, x + w, y + h)]);
+function pointInViewport(page, px, py) {
+  const { x, y, right, top, w, h } = pageBounds(page);
+  switch ((page.getRotation().angle % 360 + 360) % 360) {
+    case 90: return [(py - y) / h, (px - x) / w];
+    case 180: return [(right - px) / w, (py - y) / h];
+    case 270: return [(top - py) / h, (right - px) / w];
+    default: return [(px - x) / w, (top - py) / h];
+  }
+}
+function boundsOf(points) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [x, y] of points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return [x0, y0, x1, y1];
+}
+function rectFromPDF(page, coordinates) {
+  const points = [];
+  for (let i = 0; i < coordinates.length; i += 2) points.push(pointInViewport(page, coordinates[i], coordinates[i + 1]));
+  const [x, y, right, bottom] = boundsOf(points);
+  return { x, y, w: right - x, h: bottom - y };
+}
+function readMarkRects(page, mark) {
+  const numbers = name => {
+    const array = mark.lookupMaybe(key(name), PDFArray);
+    const values = array?.asArray().map(n => n.asNumber?.());
+    return values?.every(Number.isFinite) ? values : null;
+  };
+  const quads = mark.lookup(key('Subtype')) === key('Highlight') && numbers('QuadPoints');
+  let rects;
+  if (quads?.length && quads.length % 8 === 0) {
+    rects = [];
+    for (let i = 0; i < quads.length; i += 8) rects.push(rectFromPDF(page, quads.slice(i, i + 8)));
+  } else {
+    const rect = numbers('Rect');
+    if (rect?.length === 4) rects = [rectFromPDF(page, rect)];
+  }
+  return rects?.every(r => Object.values(r).every(Number.isFinite) && r.w > 0 && r.h > 0) ? rects : null;
+}
+const sameRects = (a, b) => a.length === b.length && a.every((r, i) =>
+  ['x', 'y', 'w', 'h'].every(k => Math.abs(r[k] - b[i][k]) < 1e-8));
+const validRects = note => (note.rects || []).filter(r => r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0);
+function noteRects(note) {
+  const rects = validRects(note);
+  if (!rects.length) rects.push({ x: 0.035, y: 0.035, w: 0.025, h: 0.025 });
+  return rects;
+}
+function pointsOnPage(page, rects) {
+  return rects.flatMap(({ x, y, w, h }) => [pointOnPage(page, x, y), pointOnPage(page, x + w, y),
+    pointOnPage(page, x, y + h), pointOnPage(page, x + w, y + h)]);
+}
+function figureCommentBounds(page, rects) {
+  const [x0, y0, x1, y1] = boundsOf(pointsOnPage(page, rects));
+  return [x0, Math.max(y0, y1 - 16), Math.min(x1, x0 + 16), y1];
+}
+function addMark(pdf, page, note, documentId, parents, paired) {
+  const rects = noteRects(note);
+  const kind = note.source_type === 'screenshot' ? 'Square' : note.source_type === 'text' && validRects(note).length ? 'Highlight' : 'Text';
+  const points = pointsOnPage(page, rects);
+  const [x0, y0, x1, y1] = boundsOf(points);
   const payload = PDFString.of(deflateSync(JSON.stringify(note)).toString('base64'));
   const shared = { Type: 'Annot', P: page.ref, F: 4, T: text('PairedX'), PairedXDocument: text(documentId),
     Contents: text(nativeComment(note)), PairedXNoteData: paired ? pdf.context.register(payload) : payload };
   // Preview lists text notes in its sidebar. Keep the editable rectangle on the
   // page, and share one copy of the rich payload between the two standard marks.
-  let sticky;
+  let sticky, stickyPage = page;
   if (paired && note.nativeFigurePart !== 'outline') {
-    sticky = pdf.context.register(pdf.context.obj({ ...shared, Subtype: 'Text', Name: 'Note',
+    let stickyRect = figureCommentBounds(page, rects);
+    if (note.nativeFigureComment) {
+      stickyPage = pdf.getPages()[note.nativeFigureComment.page - 1];
+      if (!stickyPage) throw new Error('A figure comment refers to a missing PDF page.');
+      stickyRect = boundsOf(pointsOnPage(stickyPage, noteRects({ rects: [note.nativeFigureComment.rect] })));
+    }
+    sticky = pdf.context.register(pdf.context.obj({ ...shared, P: stickyPage.ref, Subtype: 'Text', Name: 'Note',
       NM: text(figurePrefix + note.id), PairedXFigureNoteID: text(note.id), C: [1, 0.85, 0.2],
-      Rect: [x0, Math.max(y0, y1 - 16), Math.min(x1, x0 + 16), y1] }));
+      Rect: stickyRect }));
   }
   if (!paired || note.nativeFigurePart !== 'comment') {
     const mark = pdf.context.obj({ ...shared, Subtype: kind, Rect: [x0, y0, x1, y1],
@@ -236,7 +314,7 @@ function addMark(pdf, page, note, documentId, parents, paired) {
     page.node.addAnnot(ref);
     parents.set(primaryPrefix + note.id, ref);
   }
-  if (sticky) { page.node.addAnnot(sticky); parents.set(figurePrefix + note.id, sticky); }
+  if (sticky) { stickyPage.node.addAnnot(sticky); parents.set(figurePrefix + note.id, sticky); }
 }
 
 async function writeDocument(bytes, documentId, annotations) {
@@ -258,8 +336,10 @@ async function writeDocument(bytes, documentId, annotations) {
   const pages = pdf.getPages();
   const parents = new Map();
   for (const note of annotations) {
+    // Keep the rich thread of a deleted mark in the workspace, even if its page was deleted too.
+    if (note.nativeMarkRemoved) continue;
     if (!pages[note.page - 1]) throw new Error('A note refers to a missing PDF page.');
-    if (!note.nativeMarkRemoved) addMark(pdf, pages[note.page - 1], note, documentId, parents, figures.has(note.id));
+    addMark(pdf, pages[note.page - 1], note, documentId, parents, figures.has(note.id));
   }
   for (const page of pages) for (const ref of page.node.Annots()?.asArray() || []) {
     const mark = pdf.context.lookupMaybe(ref, PDFDict);
