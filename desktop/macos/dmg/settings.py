@@ -3,7 +3,7 @@
 # dmg/make-background.py draws the background; the window size and icon spots below match it.
 files = [defines["app"]]
 symlinks = {"Applications": "/Applications"}
-hide_extensions = ["PairedX.app"]
+# No hide_extensions: it stores a Finder flag on the app that breaks strict signature checks. Finder hides ".app" anyway.
 icon = "icon.icns"
 background = "dmg/background.png"   # dmgbuild adds background@2x.png for Retina screens
 window_rect = ((200, 120), (640, 420))
