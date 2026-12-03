@@ -52,19 +52,18 @@ function send(action, value) {
   if (window && !window.isDestroyed()) window.webContents.send('reader-command', action, value);
 }
 const isPdf = filename => /\.pdf$/i.test(filename);
+// Files chosen together reach the reader as one batch, as on the website, so a .notes.json goes with the
+// PDF chosen with it. A PDF opens for saving in place; a shared .html or .notes.json is passed on as it is.
 function openPaths(paths) {
-  // PDFs first, so a notes file opened together with its PDF finds the paper it belongs to.
-  for (const filename of [...paths].sort((a, b) => isPdf(b) - isPdf(a))) {
-    if (!ready) { pendingFiles.push(filename); continue; }
-    serialize(async () => {
-      try {
-        // A PDF opens for saving in place. A shared .html or .notes.json is handed to the reader,
-        // which imports it exactly as the website does.
-        if (isPdf(filename)) send('open', await files.open(filename));
-        else send('import', { name: path.basename(filename), bytes: await fs.readFile(filename) });
-      } catch (error) { send('error', 'Could not open ' + path.basename(filename) + '. ' + error.message); }
-    });
-  }
+  if (!ready) { pendingFiles.push(...paths); return; }
+  serialize(async () => {
+    const batch = [];
+    for (const filename of paths) {
+      try { batch.push(isPdf(filename) ? await files.open(filename) : { name: path.basename(filename), bytes: await fs.readFile(filename) }); }
+      catch (error) { send('error', 'Could not open ' + path.basename(filename) + '. ' + error.message); }
+    }
+    if (batch.length) send('open-files', batch);
+  });
 }
 async function pickFiles() {
   await showWindow();

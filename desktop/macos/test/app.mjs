@@ -10,7 +10,7 @@ import documents from '../documents.cjs';
 import updates from '../updates.cjs';
 import { review, setKey, externalReview } from './review.mjs';
 import { checkTextDragging } from './selection.mjs';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFString } from 'pdf-lib';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
 const fixture = path.join(desktop, 'dist/proof');
@@ -349,6 +349,59 @@ async function revisedHTML(app, page) {
   assert.equal((await documents.readDocument(await fs.readFile(kept))).annotations.length, 2);
 }
 
+// Files chosen together go to the reader as one batch, as on the website.
+async function batchImports(app, page) {
+  const paper = await documents.readDocument(await fs.readFile(original));
+  const now = new Date().toISOString();
+  const note = (id, pageNumber, text) => ({ id, page: pageNumber, source_type: 'text', selected_text: text, created_at: now, updated_at: now,
+    rects: [{ x: 0.1, y: 0.1, w: 0.3, h: 0.03 }], messages: [{ id: 'm_' + id, actor: 'you', type: 'comment', text, created_at: now }] });
+  // A renamed PDF with a notes file from the older website, which named the paper by the whole file's hash.
+  const renamed = path.join(fixture, 'Renamed.pdf'), legacy = path.join(fixture, 'Old name.notes.json');
+  await fs.copyFile(original, renamed);
+  await fs.writeFile(legacy, JSON.stringify({ app: 'Source-Linked AI Reading Workspace', schema: 1,
+    document: { id: 'doc_old', sha256: documents.digest(await fs.readFile(renamed)), name: 'Old name.pdf' },
+    annotations: [note('ann_old_website', 1, 'Only in the older website')] }));
+  await trashSample(page);
+  await chooseFiles(app, [renamed, legacy]);
+  await page.waitForFunction(() => document.querySelectorAll('#notesList .card').length === 3);
+
+  // A revised PDF with a page added, chosen with its notes. Keeping the draft skips those notes too.
+  const longer = await PDFDocument.load(paper.bytes);
+  longer.addPage();
+  const revised = path.join(fixture, 'Revised.pdf'), revisedNotes = path.join(fixture, 'Revised.notes.json');
+  const notes = [...paper.annotations, note('ann_added_page', 17, 'On the added page')];
+  await fs.writeFile(revised, await documents.writeDocument(await longer.save(), paper.documentId, notes));
+  await fs.writeFile(revisedNotes, JSON.stringify({ app: 'PairedX', schema: 1, document: { sha256: paper.documentId }, annotations: notes }));
+  await chooseFiles(app, [revised, revisedNotes]);
+  await page.locator('.confirm-box [data-cd="0"]').click();
+  await page.locator('#toasts .toast').filter({ hasText: 'Skipped “Revised.notes.json”' }).waitFor();
+  assert.equal(await page.locator('#pageTotal').innerText(), '/ 16');
+  assert.equal(await page.locator('#notesList .card').count(), 3);
+
+  // A shared .html whose PDF carries a comment added in another app: the app asks, and the shared copy keeps it.
+  const html = await fs.readFile(path.join(fixture, 'Shared paper.html'), 'utf8');
+  const start = html.indexOf('window.__PAIR_BUNDLE__=') + 'window.__PAIR_BUNDLE__='.length, end = html.indexOf(';</script>', start);
+  const bundle = JSON.parse(html.slice(start, end));
+  const commented = await PDFDocument.load(Buffer.from(bundle.pdfB64, 'base64'));
+  commented.getPage(0).node.addAnnot(commented.context.register(commented.context.obj({ Type: 'Annot', Subtype: 'Text',
+    Rect: [40, 40, 60, 60], T: PDFString.of('Reviewer'), Contents: PDFString.of('Comment from another app') })));
+  bundle.pdfB64 = Buffer.from(await commented.save()).toString('base64');
+  const shared = path.join(fixture, 'Commented.annotated.html');
+  await fs.writeFile(shared, html.slice(0, start) + JSON.stringify(bundle).replace(/</g, '\\u003c') + html.slice(end));
+  await chooseFiles(app, [shared]);
+  await page.locator('.confirm-msg').filter({ hasText: 'has another copy of' }).waitFor();
+  await page.locator('.confirm-box [data-cd="1"]').click();
+  await page.waitForFunction(() => !document.querySelector('.confirm-box') && document.querySelectorAll('#notesList .card').length === 3);
+  const copy = path.join(fixture, 'With the comment.pdf');
+  await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, copy);
+  await page.locator('#btnSavePdf').dispatchEvent('click');
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved With the comment.pdf' }).waitFor();
+  const saved = await PDFDocument.load(await fs.readFile(copy));
+  const comments = saved.getPages().flatMap(p => (p.node.Annots()?.asArray() || []).map(ref => saved.context.lookup(ref).lookup(PDFName.of('Contents'))?.decodeText()));
+  assert.ok(comments.includes('Comment from another app'), comments.join(' | '));
+  assert.equal((await documents.readDocument(await fs.readFile(copy))).annotations.length, 3);
+}
+
 async function checkPublishedUpdate(app) {
   const message = await app.evaluate(({ dialog, Menu }) => new Promise(resolve => {
     dialog.showMessageBox = async options => { resolve(options.message); return { response: 1 }; };
@@ -369,7 +422,7 @@ if (!['write', 'read', 'both', 'web', 'review', 'external', 'updates', 'selectio
 if (['write', 'both', 'selection'].includes(phase)) await launch((app, page) => checkTextDragging(app, page, fixture, openFile));
 if (phase === 'write' || phase === 'both') await launch(write);
 if (phase === 'read' || phase === 'both') await launch(read);
-if (phase === 'web' || phase === 'both') { await launch(sharedHTML); await launch(webNotes); await launch(revisedHTML); }
+if (phase === 'web' || phase === 'both') { await launch(sharedHTML); await launch(webNotes); await launch(revisedHTML); await launch(batchImports); }
 if (phase === 'review') await launch((app, page) => review(app, page, { fixture, original, openFile }));
 if (phase === 'updates') await launch(checkPublishedUpdate);
 if (phase === 'external') await launch((app, page) => externalReview(app, page, { fixture, openFile }));

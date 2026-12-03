@@ -317,3 +317,23 @@ test('a figure note with a full-size screenshot is recovered when an editor drop
   assert.equal(opened.annotations.length, 1);
   assert.equal(opened.annotations[0].screenshot, screenshot);
 });
+
+test('notes are recovered when an editor rewrites their data as a UTF-16 or hex string', async () => {
+  const source = await PDFDocument.create(); source.addPage([400, 600]);
+  const input = await source.save();
+  for (const rewrite of [
+    text => PDFString.of('\u00FE\u00FF' + [...text].map(c => '\u0000' + c).join('')),   // UTF-16 literal
+    text => PDFHexString.fromText(text),                                                // UTF-16 hex
+  ]) {
+    const pdf = await PDFDocument.load(await writeDocument(input, digest(input), [note]));
+    pdf.catalog.delete(PDFName.of('Names')); pdf.catalog.delete(PDFName.of('PairedXWorkspace'));
+    for (const ref of pdf.getPages()[0].node.Annots().asArray()) {
+      const mark = pdf.context.lookup(ref);
+      const data = mark.lookup(PDFName.of('PairedXNoteData'));
+      if (data) mark.set(PDFName.of('PairedXNoteData'), rewrite(Buffer.from(data.asBytes()).toString('latin1')));
+    }
+    const opened = await readDocument(await pdf.save());
+    assert.equal(opened.annotations?.length, 1);
+    assert.equal(opened.annotations[0].id, note.id);
+  }
+});

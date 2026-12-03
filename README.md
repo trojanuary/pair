@@ -107,7 +107,7 @@ The PDF carries the notes both ways:
 - **Website to Mac:** choose **Save PDF with notes** in the website's sidebar, then open that PDF in the Mac app.
 - **Mac to website:** open the PDF saved by the Mac app on the website. Its notes, figures and threads come with it, even after Preview has edited the file.
 
-The Mac app also opens the website's `.annotated.html`, or a PDF together with its `.notes.json`. PairedX recognises a paper by its content, not its file name, so notes for the same paper are merged. Use **Share as HTML** to send a read-only copy to someone who doesn't use PairedX.
+The Mac app also opens the website's `.annotated.html`, or a PDF together with its `.notes.json`. PairedX recognises a paper by its content, not its file name, so notes for the same paper are merged: replies from both sides are kept, and a note deleted on one side isn't deleted on the other. If the pages differ (added, removed, moved or cropped), the app asks before that version's pages and notes replace yours. Use **Share as HTML** to send a read-only copy to someone who doesn't use PairedX.
 
 ## Configure the AI
 

@@ -19,6 +19,13 @@ function latin1(bytes) {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return binary;
 }
+// A PDF text string's characters: UTF-16 or UTF-8 when it starts with that byte order mark, otherwise
+// one byte per character. (pdf-lib's decodeText() overflows on a note with a full-size screenshot.)
+function pdfText(bytes) {
+  if (bytes[0] === 0xFE && bytes[1] === 0xFF) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) return fromUtf8.decode(bytes.subarray(3));
+  return latin1(bytes);
+}
 const toBase64 = bytes => btoa(latin1(bytes));
 const fromBase64 = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
 function compareBytes(a, b) {
@@ -111,8 +118,7 @@ function recoverFromMarks(pdf) {
       // Pages assembled from different documents retain their independent native markup.
       if (documentId && documentId !== owner) return null;
       try {
-        // Read the raw string: pdf-lib's decodeText() overflows on a note with a full-size screenshot.
-        const deflated = fromBase64(latin1(mark.lookup(noteDataKey).asBytes()));
+        const deflated = fromBase64(pdfText(mark.lookup(noteDataKey).asBytes()));
         const note = JSON.parse(fromUtf8.decode(inflate(PDFRawStream.of(pdf.context.obj({ Filter: 'FlateDecode' }), deflated))));
         const figureId = mark.lookup(figureCommentKey)?.decodeText?.();
         if (typeof note.id !== 'string' || note.id !== (figureId || mark.lookup(noteIdKey)?.decodeText?.())) continue;

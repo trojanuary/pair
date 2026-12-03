@@ -3,6 +3,7 @@
 import argparse
 import base64
 import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -52,9 +53,39 @@ MAC_SAVE = """async original => {
   const commented = await PDFLib.PDFDocument.load(later);
   commented.getPage(0).node.addAnnot(commented.context.register(commented.context.obj({ Type: 'Annot', Subtype: 'Text',
     Rect: [40, 40, 60, 60], T: PDFLib.PDFString.of('Reviewer'), Contents: PDFLib.PDFString.of('Comment from another app') })));
+  // Editing a comment in Preview can also change its author.
+  const authorChanged = await PDFLib.PDFDocument.load(await edited.save());
+  for (const page of authorChanged.getPages()) for (const ref of page.node.Annots()?.asArray() || []) {
+    authorChanged.context.lookup(ref).set(PDFLib.PDFName.of('T'), PDFLib.PDFString.of('Changed author'));
+  }
+  // A reply written on the Mac a minute later, to a note the website also replied to.
+  const inAMinute = new Date(Date.now() + 60000).toISOString();
+  const replied = await writeDocument(bytes, documentId, (await readDocument(saved)).annotations.map(n => n.id !== 'ann_mac1' ? n
+    : { ...n, updated_at: inAMinute, messages: [...n.messages, { id: 'm_mac_reply', actor: 'you', type: 'comment', text: 'Reply from the Mac', created_at: inAMinute }] }));
+  // Another paper: two pages draw a red and a blue picture through forms whose own content is the same,
+  // and a version with the pages swapped, its note moved along.
+  const nested = await PDFLib.PDFDocument.create();
+  for (const color of ['red', 'blue']) {
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1);
+    const image = await nested.embedPng(canvas.toDataURL('image/png'));
+    const form = nested.context.register(nested.context.stream('q 200 0 0 200 0 0 cm /Im0 Do Q',
+      { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 200, 200], Resources: { XObject: { Im0: image.ref } } }));
+    const page = nested.addPage([400, 400]);
+    page.node.set(PDFLib.PDFName.of('Resources'), nested.context.obj({ XObject: { Fm0: form } }));
+    page.node.set(PDFLib.PDFName.of('Contents'), nested.context.register(nested.context.stream('q 1 0 0 1 100 100 cm /Fm0 Do Q')));
+  }
+  const nestedBytes = await nested.save();
+  const nestedId = [...new Uint8Array(await crypto.subtle.digest('SHA-256', nestedBytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const figure = note('ann_fig', 'On the red picture', { source_type: 'text', rects: [{ x: 0.25, y: 0.25, w: 0.5, h: 0.5 }] });
+  const flipped = await PDFLib.PDFDocument.create();
+  for (const page of await flipped.copyPages(await PDFLib.PDFDocument.load(nestedBytes), [1, 0])) flipped.addPage(page);
   const base64 = data => { let s = ''; for (const b of data) s += String.fromCharCode(b); return btoa(s); };
   return { documentId, saved: base64(saved), afterPreview: base64(await edited.save()), later: base64(later),
-    commented: base64(await commented.save()), reordered: base64(reordered), cropped: base64(cropped) };
+    commented: base64(await commented.save()), reordered: base64(reordered), cropped: base64(cropped),
+    authorChanged: base64(await authorChanged.save()), replied: base64(replied), laterNotes: JSON.stringify(laterNotes),
+    nested: base64(await writeDocument(nestedBytes, nestedId, [figure])),
+    nestedFlipped: base64(await writeDocument(await flipped.save(), nestedId, [{ ...figure, page: 2 }])) };
 }"""
 
 # Reads a PDF with the Mac app's code: the paper's identity and the notes the Mac app would open.
@@ -212,6 +243,90 @@ def upgrade_old_library(browser, url, base, pdf, documentId):
     page.close()
 
 
+# Every note in the saved library: its document, local ID, own ID (as files carry it) and message texts.
+LIBRARY = """() => JSON.parse(localStorage.getItem('srw_state_v1')).annotations
+  .map(a => ({ doc: a.doc, id: a.id, own: a.pid || a.id, texts: (a.messages || []).map(m => m.text) }))"""
+
+
+def wait_for_library(page, check, problem):
+    """Waits until the saved library's notes pass check, and returns them."""
+    for _ in range(50):
+        notes = page.evaluate(LIBRARY)
+        if check(notes):
+            return notes
+        page.wait_for_timeout(100)
+    raise AssertionError(f"{problem}: {notes}")
+
+
+def open_pdf(page, name, pdf):
+    page.locator("#fileInput").set_input_files({"name": name, "mimeType": "application/pdf", "buffer": pdf})
+
+
+def reply(page, note_text, text):
+    page.locator("#notesList .card").filter(has_text=note_text).first.click()
+    page.locator(".card.sel .tc-input").fill(text)
+    page.locator(".card.sel .tc-send").click()
+
+
+def local_edits(browser, url, files):
+    """What happens to the notes the website already has when another copy of the paper arrives."""
+    page = new_page(browser, url)
+    saved = base64.b64decode(files["saved"])
+    open_pdf(page, "Mac saved.pdf", saved)
+    expect(page.locator("#notesList .card")).to_have_count(2, timeout=15000)
+
+    # A reply written here and a later one written on the Mac to the same note are both kept.
+    reply(page, "Written on the Mac", "Reply on the website")
+    wait_for_library(page, lambda notes: any("Reply on the website" in n["texts"] for n in notes), "the reply was not saved")
+    open_pdf(page, "Mac saved.pdf", base64.b64decode(files["replied"]))
+    wait_for_library(page, lambda notes: any({"Reply on the website", "Reply from the Mac"} <= set(n["texts"]) for n in notes),
+                     "a reply was lost when the notes merged")
+
+    # A shared .html whose PDF can't be read changes nothing.
+    bundle = {"name": "Mac saved.pdf", "sha": files["documentId"], "pdfB64": files["saved"][:400], "notes": {"annotations": []}}
+    html = "<!doctype html><script>window.__PAIR_BUNDLE__=" + json.dumps(bundle) + ";</script>"
+    page.locator("#fileInput").set_input_files({"name": "Damaged.annotated.html", "mimeType": "text/html", "buffer": html.encode()})
+    expect(page.locator("#toasts .toast.err").filter(has_text="Could not read")).to_be_visible(timeout=15000)
+    expect(page.locator(".confirm-box")).to_have_count(0)
+    expect(page.locator("#notesList .card")).to_have_count(2)
+    expect_stored(page, sha=files["documentId"], userDocs=1, marks=0)
+
+    # A revised PDF chosen together with its notes: cancelling the PDF skips its notes too.
+    sidecar = {"app": "PairedX", "schema": 1, "document": {"sha256": files["documentId"]}, "annotations": json.loads(files["laterNotes"])}
+    page.locator("#fileInput").set_input_files([
+        {"name": "Later.pdf", "mimeType": "application/pdf", "buffer": base64.b64decode(files["later"])},
+        {"name": "Later.notes.json", "mimeType": "application/json", "buffer": json.dumps(sidecar).encode()}])
+    expect(page.locator(".confirm-msg")).to_contain_text("is a different version of", timeout=15000)
+    page.locator('.confirm-box [data-cd="0"]').click()
+    expect(page.locator("#toasts .toast").filter(has_text="Skipped “Later.notes.json”")).to_be_visible(timeout=15000)
+    expect(page.locator("#pageTotal")).to_have_text("/ 1")
+    expect(page.locator("#notesList .card")).to_have_count(2)
+
+    # The paper opened again while its first copy is in the Trash: the two copies share no note.
+    first = page.evaluate("JSON.parse(localStorage.getItem('srw_state_v1')).ui.activeDoc")
+    page.locator(".doc-row.active [data-trash]").dispatch_event("click")
+    open_pdf(page, "Mac saved.pdf", saved)
+    expect(page.locator("#toasts .toast").filter(has_text="with the 2 notes saved in it").last).to_be_visible(timeout=15000)
+    reply(page, "Written on the Mac", "Reply in the reopened copy")
+    notes = wait_for_library(page, lambda notes: any("Reply in the reopened copy" in n["texts"] for n in notes), "the reply was not saved")
+    assert len({n["id"] for n in notes}) == len(notes), notes
+    assert [n["doc"] != first for n in notes if "Reply in the reopened copy" in n["texts"]] == [True], notes
+    # Opening it once more merges into the same notes instead of adding copies.
+    open_pdf(page, "Mac saved.pdf", saved)
+    expect(page.locator("#toasts .toast").filter(has_text="same paper").last.or_(
+        page.locator("#toasts .toast").filter(has_text="with the 2 notes saved in it").last)).to_be_visible(timeout=15000)
+    page.wait_for_timeout(500)
+    expect(page.locator("#notesList .card")).to_have_count(2)
+    assert len(page.evaluate(LIBRARY)) == len(notes)
+
+    # Pages that look different are another version, even when the content drawing them is the same.
+    open_pdf(page, "Pictures.pdf", base64.b64decode(files["nested"]))
+    expect(page.locator("#notesList .card")).to_have_count(1, timeout=15000)
+    open_pdf(page, "Pictures.pdf", base64.b64decode(files["nestedFlipped"]))
+    expect(page.locator(".confirm-msg")).to_contain_text("is a different version of", timeout=15000)
+    page.close()
+
+
 def save_on_web(browser, url, base, sample_id):
     """Saves the sample paper with its notes on the website, then opens that PDF with the Mac code and the website."""
     page = new_page(browser, url)
@@ -246,11 +361,15 @@ def main():
             executable = args.chromium_executable if name == "chromium" else None
             with getattr(playwright, name).launch(executable_path=executable) as browser:
                 files = run_mac_code(browser, base, MAC_SAVE, original)
-                for label, key in (("Mac saved.pdf", "saved"), ("Mac after Preview.pdf", "afterPreview")):
+                for label, key in (("Mac saved.pdf", "saved"), ("Mac after Preview.pdf", "afterPreview"),
+                                   ("Mac after Preview, author changed.pdf", "authorChanged")):
                     open_on_web(browser, url, base, label, base64.b64decode(files[key]), files, original)
                 print(f"{name} opened the Mac app's notes, with and without the attached notes file, and later saves with pages added, moved or cropped or a comment added", flush=True)
                 upgrade_old_library(browser, url, base, base64.b64decode(files["saved"]), files["documentId"])
                 print(f"{name} read the notes inside a PDF stored by the previous website version", flush=True)
+                local_edits(browser, url, files)
+                print(f"{name} kept replies from both sides, skipped a damaged .html and a cancelled PDF's notes, "
+                      "kept a reopened copy's notes apart and told different-looking pages apart", flush=True)
                 save_on_web(browser, url, base, sample_id)
                 print(f"{name} saved a PDF with notes that the Mac code and the website both open", flush=True)
 
