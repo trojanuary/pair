@@ -7,7 +7,7 @@
 | **ID prefix** | SEC |
 | **Scope** | Import sanitisation (`sanitizeImportedNotes` and friends), the `<img src>` allowlist (`safeImgSrc` / `RASTER_DATA`), HTML escaping at every render site, the read-only share bundle, export hygiene (key + analytics), browser-side key handling, the `api/ai.js` + `api/ai-image.js` provider/host allowlist and SSRF guards, and the public privacy copy. |
 | **Primary code** | `src/app.js:14-26`, `src/app.js:1713-2047`, `src/app.js:2271-2331`, `src/app.js:2540-2601`, `src/app.js:3283-3302`, `api/ai.js`, `api/ai-image.js`, `README.md` |
-| **Checks** | 112 |
+| **Checks** | 111 |
 
 ## Contents
 - [1. Fixtures and setup](#1-fixtures-and-setup) - 3 checks
@@ -15,7 +15,7 @@
 - [3. Image source allowlist](#3-image-source-allowlist) - 11 checks
 - [4. Escaping at every render site](#4-escaping-at-every-render-site) - 14 checks
 - [5. Markdown, math and code render stack](#5-markdown-math-and-code-render-stack) - 9 checks
-- [6. Shared .annotated.html import](#6-shared-annotatedhtml-import) - 11 checks
+- [6. Shared .annotated.html import](#6-shared-annotatedhtml-import) - 10 checks
 - [7. Read-only bundle isolation](#7-read-only-bundle-isolation) - 9 checks
 - [8. Export hygiene: what must never be in a shared file](#8-export-hygiene-what-must-never-be-in-a-shared-file) - 9 checks
 - [9. API key handling in the browser](#9-api-key-handling-in-the-browser) - 9 checks
@@ -132,14 +132,14 @@
 - **Watch:** A test run with the console closed. Every XSS payload in the fixture announces itself with an `alert()`, but a payload that throws instead (e.g. a broken selector) is silent unless the console is visible.
 
 ### SEC-003 - Confirm the fixture actually imports (control run)
-**P0** * Security * `src/app.js:2533 importNotesJSON()`
+**P0** * Security * `src/app.js:310 attachNotesFile()`
 
-- **Pre:** SEC-002 done. Sample document active.
+- **Pre:** SEC-002 done. A PDF with at least 4 pages that is not yet in the library.
 - **Steps:**
-  1. Notes toolbar → the **Import notes from a JSON file** button (the arrow-into-page icon next to the filter).
-  2. Pick `evil.notes.json`.
-- **Expect:** A toast reading exactly "5 notes imported." No `alert()` box appears at any point. Five cards appear in the notes panel.
-- **Watch:** A toast of "That file has no notes to import." means the fixture's `annotations` array did not survive editing — fix the fixture before continuing, otherwise sections 2-5 all pass vacuously.
+  1. Sidebar → **Open PDF or bundle**.
+  2. Pick that PDF and `evil.notes.json` together in one selection.
+- **Expect:** The PDF opens, then a toast reads exactly "5 notes attached to “<pdf name>”." (the notes attach to the only PDF chosen). No `alert()` box appears at any point. Five cards appear in the notes panel. Every later "Import" step in this document means this same gesture.
+- **Watch:** A toast of "“evil.notes.json” has no notes to import." means the fixture's `annotations` array did not survive editing — fix the fixture before continuing, otherwise sections 2-5 all pass vacuously.
 
 ---
 
@@ -199,7 +199,7 @@
 - **Pre:** A fixture whose `annotations` array is `[null, 42, "string", [], {"id":"ok","page":1,"messages":[]}, {"messages":[null, 7, {"id":"m_ok","type":"comment","text":"kept"}]}]`.
 - **Steps:**
   1. Import it into a fresh document.
-- **Expect:** Toast "2 notes imported." The junk entries vanish; the two real ones render. No console error.
+- **Expect:** Toast "2 notes attached to “<pdf name>”." The junk entries vanish; the two real ones render. No console error.
 - **Watch:** `sanitizeImportedNotes` returning `null` entries into `state.annotations` — `render()` then throws on `a.messages` and the whole notes panel goes blank.
 
 ### SEC-010 - Cyclic / non-JSON values are rejected per-item
@@ -460,15 +460,15 @@
 - **Expect:** The panel reads `No notes match “<img src=x onerror=alert('QUERY')>”.` with the payload as literal text between curly quotes. No alert.
 - **Watch:** The curly quotes are `“` / `”` (U+201C/U+201D), not straight quotes — a copy regression here is visible in this exact string.
 
-### SEC-036 - The document-name banner escapes the file name
-**P1** * Security * `src/app.js:2422 showNotesBanner()` / `src/app.js:384 renderTree()`
+### SEC-036 - The library row escapes the file name
+**P1** * Security * `src/app.js:384 renderTree()`
 
 - **Pre:** A PDF renamed to `<img src=x onerror=alert('NAME')>.pdf` (macOS/Linux allow this; on Windows use `#lt;img…` and skip).
 - **Steps:**
   1. Open it with **Open PDF or bundle**.
-  2. Read the library row and, if it appears, the top banner reading "Have notes for **…**? Open its **.notes.json** to load them."
+  2. Read the library row and the "Opened …" toast.
 - **Expect:** Both show the name as literal text. The library row's `title` tooltip likewise. No alert.
-- **Watch:** The `title="${esc(d.name)}"` at `src/app.js:384` and the `<b>` inside the banner at `src/app.js:2426` are separate escapes; both must hold.
+- **Watch:** The `title="${esc(d.name)}"` at `src/app.js:384` and the row's visible text are separate escapes; both must hold.
 
 ### SEC-037 - Find-in-document highlighting escapes the page text
 **P1** * Security * `src/app.js:2992 findMarkPage()`
@@ -662,24 +662,13 @@
 - **Expect:** The bundle's notes merge into the matched library entry (that is the documented content-addressing behaviour at `src/app.js:296`), and your original notes are still present — the merge at `applyNotesJSON` with `{merge:true}` unions by id rather than replacing.
 - **Watch:** Whether the *displayed PDF* silently becomes the attacker's file while keeping your document's name and notes. `importSharedHTML` only refreshes `_docBytes` when the cache is empty (`src/app.js:297`), so on a warm cache your original bytes should win. Confirm which PDF you are actually reading before you trust the notes attached to it.
 
-### SEC-056 - A `.notes.json` claiming a foreign SHA prompts before attaching
-**P1** * Security * `src/app.js:2443 openNotesFileFor()`
-
-- **Pre:** A document with a known SHA open, and a notes file whose `document.sha256` is a different 64-hex string. Trigger the "Have notes for …" banner (open a fresh PDF with no notes) and use **Open notes file…**.
-- **Steps:**
-  1. Pick the mismatched notes file.
-  2. Read the confirm dialog, then press **Cancel**.
-  3. Repeat and press **Attach**.
-- **Expect:** Dialog text `“<file>” was saved for a different PDF. Attach it to “<doc>” anyway?` with buttons labelled exactly "Attach" and "Cancel". Cancel imports nothing; Attach imports and toasts "<n> notes loaded."
-- **Watch:** Cancel still importing. `confirmDialog` resolves `false` on Escape and on backdrop click as well — test all three dismissal routes.
-
 ### SEC-057 - Mixed drag-and-drop of PDF + hostile notes stays sanitised
 **P1** * Security * `src/app.js:255 openFiles()` / `src/app.js:310 attachNotesFile()`
 
 - **Pre:** A PDF and `evil.notes.json` selected together.
 - **Steps:**
   1. Drag both onto the reader in one gesture.
-- **Expect:** The PDF opens; the notes attach to it; no alert. Same sanitisation as the explicit import path.
+- **Expect:** The PDF opens; the notes attach to it; no alert. Same sanitisation as the picker path (SEC-003).
 - **Watch:** `attachNotesFile` routes to `applyNotesJSON` too, but by a different matching path (SHA → opened-alongside → filename). Confirm each of those three branches still passes through the sanitiser.
 
 ### SEC-058 - A `.json` that is not a notes file is refused
@@ -694,12 +683,12 @@
 ### SEC-059 - Rapid double-import does not duplicate or race
 **P2** * Edge * `src/app.js:2316 applyNotesJSON()`
 
-- **Pre:** `evil.notes.json`.
+- **Pre:** `evil.notes.json`, and a PDF with at least 4 pages and no notes yet.
 - **Steps:**
-  1. Import it, then immediately import it again (twice within a second).
+  1. Import them (SEC-003), then immediately import them again (twice within a second).
   2. Count the notes.
-- **Expect:** The explicit Import path *replaces* this document's notes (no `merge` flag at `src/app.js:2326`), so the count stays at 5 — not 10. No alert on either pass.
-- **Watch:** A replace that leaves orphaned IndexedDB assets, and — more important here — the second sanitisation pass running over *already-sanitised* state and regenerating ids, which would break any connector or active selection pointing at the old id.
+- **Expect:** Both passes merge by id (`attachNotesFile()` passes `{merge:true}`), so the four notes whose ids survive sanitisation are matched, not doubled. The note whose hostile id was replaced (SEC-004) gets a fresh id on each pass, so it appears twice: 6 notes in all, not 10. No alert on either pass.
+- **Watch:** The second pass changing the ids of notes already in state, which would break any connector or active selection pointing at the old id.
 
 ---
 
@@ -711,7 +700,7 @@
 - **Pre:** `BERT.annotated.html` exported in SEC-049. Open it directly from disk (double-click → `file://`).
 - **Steps:**
   1. Read the fixed bar at the bottom of the window.
-  2. Try to find: New/Open, the highlight, comment and screenshot tools, the composer, Save notes, Import notes, Clear notes, Share as HTML, Settings, and the Storage strip.
+  2. Try to find: New/Open, the highlight, comment and screenshot tools, the composer, Save PDF with notes, Clear notes, Share as HTML, Settings, and the Storage strip.
 - **Expect:** Banner text exactly "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX", with "pairedx.com" linking to `https://pairedx.com/app` with `rel="noopener"`. All eleven controls listed at `src/app.js:3296-3298` are hidden, and `.sb-storage` is hidden.
 - **Watch:** A newly added editing control that is not in that id list. The list is hand-maintained — every new toolbar button must be added to it or it stays live in shared files.
 
@@ -942,7 +931,7 @@
 
 - **Pre:** Canary key saved.
 - **Steps:**
-  1. Export notes JSON (**Save notes**), export the shared HTML, and export prompt templates (Settings → Templates → **Export (JSON)**).
+  1. Let folder sync write the notes JSON (Settings → Storage → **Choose folder…**, Chromium), export the shared HTML, and export prompt templates (Settings → Templates → **Export (JSON)**).
   2. `grep -l "QA-CANARY"` across all three files.
 - **Expect:** No matches.
 - **Watch:** `exportPrompts` serialises whatever is in the prompt textareas. If a user pasted their key into a prompt template, it *will* be exported — that is user error, but confirm the app does not put it there itself.
@@ -1249,7 +1238,7 @@
 | `idbPut()` src/app.js:133 / `rehydrateAssets()` src/app.js:144 | SEC-024, SEC-066 |
 | `openFiles()` src/app.js:255 | SEC-057, SEC-058 |
 | `importSharedHTML()` src/app.js:279 | SEC-049, SEC-050, SEC-051, SEC-052, SEC-053, SEC-054, SEC-055 |
-| `attachNotesFile()` src/app.js:310 | SEC-057, SEC-058 |
+| `attachNotesFile()` src/app.js:310 | SEC-003, SEC-009, SEC-057, SEC-058, SEC-059 |
 | `renderTree()` src/app.js:368 | SEC-036 |
 | `scrollToAnnotation()` src/app.js:548 | SEC-013 |
 | `buildOcrTextLayer()` src/app.js:644 / `runOcr()` src/app.js:753 | SEC-066, SEC-109 |
@@ -1271,9 +1260,7 @@
 | `sanitizeImportedAnnotation()` src/app.js:2303 | SEC-005, SEC-008, SEC-009, SEC-010, SEC-012, SEC-013, SEC-018, SEC-022 |
 | `sanitizeImportedNotes()` src/app.js:2314 | SEC-001, SEC-009, SEC-012, SEC-063 |
 | `applyNotesJSON()` src/app.js:2316 | SEC-003, SEC-050, SEC-057, SEC-059 |
-| `openNotesFileFor()` src/app.js:2435 | SEC-056 |
 | `maybeShowSaveAsTip()` src/app.js:2460 / `saveAsFile()` src/app.js:2503 | SEC-061, SEC-077 |
-| `importNotesJSON()` src/app.js:2533 | SEC-003, SEC-059 |
 | `notesJSONForExport()` src/app.js:2540 | SEC-069 |
 | `exportSelfContainedHTML()` src/app.js:2553 | SEC-069, SEC-070, SEC-071, SEC-072, SEC-073, SEC-074, SEC-075, SEC-076, SEC-077 |
 | `ptItemHTML()` 2710 / `importPrompts()` 2746 / `exportPrompts()` 2734 | SEC-039, SEC-083 |
@@ -1296,7 +1283,7 @@
 | `initPdf()` src/app.js:449 (`isEvalSupported: false`) | SEC-112 |
 
 ## Deliberately not covered here
-- Whether import/export *works* at all — the happy path of picking a file, the toast counts, merge-vs-replace semantics, and folder sync - covered in **10 - Storage and persistence** and **11 - Share and export**.
+- Whether import/export *works* at all — the happy path of picking a file, the toast counts, merge semantics, and folder sync - covered in **10 - Storage and persistence** and **11 - Share and export**.
 - The Save As dialog's UX, the Firefox/Safari "Choose where your files save" tip, and download fallbacks as features - covered in **11 - Share and export**. Only their security consequences (cancelled dialog writes nothing, filename sanitisation) appear here.
 - AI answer quality, agent tool selection, the ReAct loop's step limit, and the provenance chip *contents* - covered in **08 - AI and agent**. Only the escaping of what those produce appears here.
 - OCR accuracy, the scanned-PDF detection heuristic, engine loading and cancellation - covered in **09 - OCR**. Only "does OCR upload anything" and "does OCR write storage in a read-only bundle" appear here.

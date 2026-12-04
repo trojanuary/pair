@@ -253,7 +253,7 @@
 - **Steps:**
   1. `Tab` through the whole read-only viewer and record every stop.
   2. Read the bottom banner with a screen reader.
-- **Expect:** none of `newBtn`, `fileInput`, `toolHi`, `toolComment`, `toolShot`, `composer`, `btnSaveNotes`, `btnImportNotes`, `btnClearNotes`, `btnShareHtml`, `btnSettings` is focusable — `applyReadOnly()` sets `style.display='none'`, which removes them from the tab order. The banner "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX" is present and its "pairedx.com" link is reachable and announced as a link.
+- **Expect:** none of `newBtn`, `fileInput`, `toolHi`, `toolComment`, `toolShot`, `composer`, `btnClearNotes`, `btnShareHtml`, `btnSavePdf`, `btnSettings` is focusable — `applyReadOnly()` sets `style.display='none'`, which removes them from the tab order. The banner "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX" is present and its "pairedx.com" link is reachable and announced as a link.
 - **Watch:** a future control hidden with `visibility:hidden` or `opacity:0` instead of `display:none` would stay focusable — a reader tabbing into a dead "Delete all notes" button in a read-only file.
 
 ### A11Y-022 - Page zoom does not create a horizontal scroll trap in the shell
@@ -751,7 +751,7 @@
 
 - **Pre:** Firefox or Safari; run `localStorage.removeItem('srw_saveas_tip')` and reload (`00-test-plan.md` §6.3).
 - **Steps:**
-  1. Trigger a save (the notes "Save" button) so the tip appears.
+  1. Trigger a save (the sidebar "Save PDF with notes" button) so the tip appears.
   2. Read the heading "Choose where your files save" and the body.
   3. Press `Escape`.
   4. Reset the flag, re-show it, and press `Enter`.
@@ -838,7 +838,7 @@
   2. Press `Tab` and record where focus goes.
   3. With the mouse, switch documents, then press `Tab` and record.
 - **Expect:** `renderTree()` rebuilds `#docList` wholesale, so focus is lost to `<body>` after starring. After a document switch the entire reader, notes list and tree re-render — verify focus is not left inside a removed node (which would make `Tab` restart from the document top).
-- **Watch:** `switchDoc()` also removes any live `#notesBanner` / `#ocrBanner` — if focus was on that banner's "Open notes file…" or "Run OCR" button it is destroyed mid-interaction.
+- **Watch:** `switchDoc()` also removes any live `#ocrBanner` — if focus was on its "Run OCR" button it is destroyed mid-interaction.
 
 ### A11Y-074 - Focus and the on-screen keyboard on a phone
 **P1** * A11y * `src/app.js:950 initKeyboardInset()` * iOS only
@@ -879,8 +879,8 @@
 
 - **Pre:** app loaded, notes panel open, screen reader on.
 - **Steps:**
-  1. Read the accessible names of the four buttons inserted before "Filter & options" and before "Collapse".
-- **Expect:** "Save notes (JSON; auto-saves to your folder when one is set)", "Import notes from a JSON file", "Export annotations to PDF", "Delete all notes for this document". Verify strings character for character.
+  1. Read the accessible names of the two buttons inserted before "Filter & options" and before "Collapse".
+- **Expect:** "Export annotations to PDF", "Delete all notes for this document". Verify strings character for character.
 - **Watch:** the Export-PDF icon embeds `<text …>PDF</text>` inside its SVG (`src/app.js:2625`). Because element *content* outranks `title` in name computation, this button may announce as **"PDF"** instead of "Export annotations to PDF". Check what is actually spoken; if so, file as P1.
 
 ### A11Y-078 - "Share as HTML" is not announced twice
@@ -970,21 +970,20 @@
 
 - **Pre:** app loaded, screen reader on.
 - **Steps:**
-  1. Trigger a success toast (star a document → "Moved “<name>” to Trash." after trashing, or save notes → "Saved <name>.").
+  1. Trigger a success toast (star a document → "Moved “<name>” to Trash." after trashing, or Save PDF with notes → "Saved <name> with N notes inside.").
   2. Trigger an error toast (open a corrupt `.pdf` → "Could not open <name>: …", or ask the AI while offline → the `/api/ai` message).
   3. Do not move focus. Listen.
 - **Expect:** `<div id="toasts">` has **no `aria-live`, no `role="status"`, no `role="alert"`** — so nothing is spoken for either case. Error toasts stay 6 s and success toasts 3.2 s before removal, so a screen-reader user has no way to know an action failed. File as P1 (arguably P0 for the error path — a save that silently failed).
 - **Watch:** the fix must be `aria-live="polite"` on the *container*, present before any toast is inserted. Verify it is not applied to each toast individually (regions injected with content are unreliably announced).
 
-### A11Y-087 - Banners use role="status" but may not be announced
-**P1** * A11y * `src/app.js:743 showOcrBanner()`, `src/app.js:2424 showNotesBanner()`
+### A11Y-087 - The OCR banner uses role="status" but may not be announced
+**P1** * A11y * `src/app.js:743 showOcrBanner()`
 
-- **Pre:** a scanned PDF (for the OCR banner) and a freshly opened PDF with no notes (for the notes banner), screen reader on.
+- **Pre:** a scanned PDF (for the OCR banner), screen reader on.
 - **Steps:**
   1. Open the scanned PDF and wait for detection (~2 s after load).
   2. Listen without moving focus.
-  3. Repeat for the "Have notes for <name>? Open its .notes.json to load them." banner.
-- **Expect:** both are created as `<div class="top-banner" role="status">` **with their content already inside** and appended to `<body>`. A live region inserted together with its content is frequently *not* announced. Record what actually happens per screen reader. The exact OCR copy is "This looks like a **scanned PDF** — no selectable text. Run OCR to make it searchable, highlightable & AI-readable?" with buttons "Run OCR" and a `✕` labelled "Dismiss".
+- **Expect:** it is created as `<div class="top-banner" role="status">` **with its content already inside** and appended to `<body>`. A live region inserted together with its content is frequently *not* announced. Record what actually happens per screen reader. The exact OCR copy is "This looks like a **scanned PDF** — no selectable text. Run OCR to make it searchable, highlightable & AI-readable?" with buttons "Run OCR" and a `✕` labelled "Dismiss".
 - **Watch:** during a run the message is rewritten in place — "Loading the OCR engine…", "Reading text… **page 3 of 11**", "Finishing current page…" — which *should* announce as a region update. Check whether it announces on **every page**, which would be unbearably chatty; that is also a defect.
 
 ### A11Y-088 - AI progress and answers are not announced
@@ -1008,15 +1007,15 @@
 - **Watch:** a generated-visual failure reuses the same markup with the title changed to "Visual unavailable" or "Visual generation failed" — check both variants.
 
 ### A11Y-090 - Storage-quota and save failures reach the user
-**P1** * A11y * `src/app.js:163-166`, `src/app.js:2607 saveNotesNow()`
+**P1** * A11y * `src/app.js:163-166`, `savePdfWithNotes()`
 
 - **Pre:** a browser profile near its storage quota (or throttle it in DevTools), screen reader on.
 - **Steps:**
   1. Create notes until the quota trips, and listen for "Storage limit reached — export your notes to keep them."
-  2. In Chromium, press the Save button, then **cancel** the OS Save dialog with `Escape`.
+  2. In Chromium, press **Save PDF with notes**, then **cancel** the OS Save dialog with `Escape`.
   3. Save again and complete the dialog.
-- **Expect:** the quota message appears as an error toast (and, per A11Y-086, is probably not announced — record it). A cancelled Save dialog produces **no** toast and **no** flash (`status: 'cancelled'` returns early). A completed save shows "Saved <name>." and the button flashes green (`.icon-btn.save-btn.saved`, `src/styles.css:119`) for 1.4 s — a colour-only success signal with no announcement.
-- **Watch:** after the native picker closes, focus should return to the Save button. Verify it does; if focus lands on `<body>`, a keyboard user must tab from the top to save again.
+- **Expect:** the quota message appears as an error toast (and, per A11Y-086, is probably not announced — record it). A cancelled Save dialog produces **no** toast (`status: 'cancelled'` returns early). A completed save shows only the toast "Saved <name> with N notes inside." — no announcement.
+- **Watch:** after the native picker closes, focus should return to the **Save PDF with notes** button. Verify it does; if focus lands on `<body>`, a keyboard user must tab from the top to save again.
 
 ---
 
@@ -1260,7 +1259,7 @@
 | `src/app.js:203 switchDoc()` / `src/app.js:368 renderTree()` | A11Y-024, A11Y-026, A11Y-073 |
 | `src/app.js:396 updateStorage()` | A11Y-028 |
 | `src/app.js:456 renderPage()` / `src/app.js:644 buildOcrTextLayer()` | A11Y-038 |
-| `src/app.js:743 showOcrBanner()` / `src/app.js:2424 showNotesBanner()` | A11Y-087 |
+| `src/app.js:743 showOcrBanner()` | A11Y-087 |
 | `src/app.js:813 onTextSelect()` | A11Y-036 |
 | `src/app.js:906 setTool()` / `src/app.js:917 initCaptureMask()` | A11Y-033, A11Y-034 |
 | `src/app.js:950 initKeyboardInset()` | A11Y-074 |
@@ -1284,7 +1283,7 @@
 | `src/app.js:2231 openPopover()` / `2248 openFilterPopover()` | A11Y-054, A11Y-104 |
 | `src/app.js:2396 maybeOfferFolderNotes()` | A11Y-060 |
 | `src/app.js:2460 maybeShowSaveAsTip()` | A11Y-066 |
-| `src/app.js:2607 saveNotesNow()` | A11Y-090 |
+| `savePdfWithNotes()` | A11Y-066, A11Y-090 |
 | `src/app.js:2618 injectNotesButtons()` | A11Y-077 |
 | `src/app.js:2760 openSettings()` | A11Y-061, A11Y-062, A11Y-063, A11Y-064, A11Y-065 |
 | `src/app.js:2846 openExport()` | A11Y-067 |

@@ -899,7 +899,7 @@
 - **Pre:** Navigate to `#share`.
 - **Steps:**
   1. Read eyebrow, heading, lead and chips.
-- **Expect:** Eyebrow `"Share & export"`; heading `"Send a whole annotated paper."`; lead `"Share as HTML bundles the PDF + notes into one self-contained file that opens anywhere (read-only) and re-opens in PairedX to keep editing. Or export a clean annotations PDF."` with "Share as HTML" and "PDF" bold; chips `"Single-file HTML"`, `"Round-trip editing"`, `"Export to PDF"`, `"Save / import notes JSON"`.
+- **Expect:** Eyebrow `"Share & export"`; heading `"Send a whole annotated paper."`; lead `"Share as HTML bundles the PDF + notes into one self-contained file that opens anywhere (read-only) and re-opens in PairedX to keep editing. Or export a clean annotations PDF."` with "Share as HTML" and "PDF" bold; chips `"Single-file HTML"`, `"Round-trip editing"`, `"Export to PDF"`, `"Save PDF with notes"`.
 - **Watch:** The bolded "Share as HTML" must match the sidebar button label exactly (`app.html:23`).
 
 ### FEAT-084 - CLAIM: one self-contained HTML that opens anywhere
@@ -1056,26 +1056,25 @@
 - **Watch:** "(Chrome/Edge)" is dropped, turning a correctly scoped claim into a cross-browser promise the app cannot keep.
 
 ### FEAT-098 - CLAIM: folder sync works in Chromium
-**P0** * Regression * Chromium only * `features.html:260` vs `src/app.js:2264 fsSupported()`, `2451 scheduleFolderSync()`, `2607 saveNotesNow()`
+**P0** * Regression * Chromium only * `features.html:260` vs `src/app.js:2264 fsSupported()`, `2451 scheduleFolderSync()`
 
 - **Pre:** Chrome or Edge. `/app` with a document and notes.
 - **Steps:**
   1. Settings > Storage > `"Choose folder…"`, pick a folder, grant access.
   2. Reopen Settings and read the status line.
   3. Add a note, wait ~2s, and check the folder on disk.
-  4. Click the save button in the notes header.
-- **Expect:** Status reads `"Notes sync to 📁 <folder>"` with `"Change folder"` and `"Turn off"`. A `<doc>.notes.json` appears and updates automatically (~1.5s debounce). The save button toasts `"Saved to “<folder>”."` and flashes. `"Turn off"` toasts `"Folder sync off — notes stay in this browser."`
-- **Watch:** Folder permission is not persistent across sessions in all configurations; re-granting requires a user gesture. If the first save after a cold start silently no-ops, that is the bug to catch.
+- **Expect:** Status reads `"Notes sync to 📁 <folder>"` with `"Change folder"` and `"Turn off"`. A `<doc>.notes.json` appears and updates automatically (~1.5s debounce). `"Turn off"` toasts `"Folder sync off — notes stay in this browser."`
+- **Watch:** Folder permission is not persistent across sessions in all configurations; re-granting requires a user gesture, which opening a PDF provides. If sync still silently no-ops after a cold start and a PDF open with access granted, that is the bug to catch.
 
 ### FEAT-099 - CLAIM: Firefox/Safari fall back cleanly
-**P0** * Regression * Firefox/Safari only * `features.html:260` vs `src/app.js:2460 maybeShowSaveAsTip()`, `2503 saveAsFile()`, `2524 downloadNotesJSON()`
+**P0** * Regression * Firefox/Safari only * `features.html:260` vs `src/app.js:2460 maybeShowSaveAsTip()`, `2503 saveAsFile()`, `savePdfWithNotes()`
 
 - **Pre:** Firefox or Safari, fresh profile (`localStorage` key `srw_saveas_tip` unset). `/app` with notes.
 - **Steps:**
   1. Open Settings > Storage.
-  2. Click the notes-header save button.
-  3. Dismiss the tip, then click save again.
-- **Expect:** No `"Choose folder…"` capability is offered as working folder sync (`showDirectoryPicker` is absent). The first save shows a one-time modal titled `"Choose where your files save"` with the browser named in the body, a numbered stepper, and a `"Got it"` button - Firefox steps reference `"Always ask you where to save files"`, Safari `"Ask for each download"`. After dismissal the file downloads with a toast `"Downloaded <name>.notes.json"`, and the tip never appears again.
+  2. Click "Save PDF with notes" in the sidebar.
+  3. Dismiss the tip, then click "Save PDF with notes" again.
+- **Expect:** No `"Choose folder…"` capability is offered as working folder sync (`showDirectoryPicker` is absent). The first save shows a one-time modal titled `"Choose where your files save"` with the browser named in the body, a numbered stepper, and a `"Got it"` button - Firefox steps reference `"Always ask you where to save files"`, Safari `"Ask for each download"`. The PDF downloads with a toast `"Downloaded <name>.pdf with N notes inside."`, and the tip never appears again.
 - **Watch:** The tip is gated on `localStorage`; in private browsing where `localStorage` throws, the function returns early and the tip never shows at all. Confirm the download itself still works there.
 
 ### FEAT-100 - CLAIM: "No cloud upload" / "No login"
@@ -1233,27 +1232,27 @@
 - **Watch:** Deleting the sample permanently *and* having no other document must land on `"Your library is empty"` with a working "Open PDF or bundle" - not a blank reader.
 
 ### FEAT-114 - CLAIM: "Open & attach" items
-**P0** * Regression * `features.html:323-328` vs `app.html:21-22`, `src/app.js:255 openFiles()`, `3078`, `2413 maybeOfferNotesFallback()`, `2422 showNotesBanner()`, `2394-2407`
+**P0** * Regression * `features.html:323-328` vs `app.html:21-22`, `src/app.js:255 openFiles()`, `3078`, `attachNotesFile()`, `2394-2407`
 
 - **Pre:** `/app`; on disk: a PDF, its `.notes.json`, and an `.annotated.html`.
 - **Steps:**
   1. Click "Open PDF or bundle" and read the button tooltip.
   2. Select the PDF and its notes JSON together in one pick.
   3. Drag a PDF onto the reader.
-  4. Open a PDF alone with no notes and no sync folder set.
+  4. Open a `.notes.json` alone whose PDF is already in the library.
   5. With a sync folder set (Chromium), open a PDF whose notes live in that folder.
-- **Expect:** Tooltip: `"Open a PDF, notes (.json), or a shared paper (.html)"`; the file input accepts `application/pdf,.json,application/json,.html,text/html` and is `multiple`. Multi-select attaches the notes to the PDF by SHA. Drag-and-drop highlights the reader and opens the files. Case 4 shows the banner `"Have notes for <name>? Open its .notes.json to load them."` with `"Open notes file…"`. Case 5 shows the confirm `"Found notes for this PDF in “<folder>”: <file>. Open them?"` with `"Open notes"` / `"Not now"`.
-- **Watch:** The features page writes the prompt as `"Found notes for this PDF"` - matches. The banner in case 4 fires only once per document (`doc.notesAsked`), so re-testing needs a fresh document.
+- **Expect:** Tooltip: `"Open a PDF, notes (.json), or a shared paper (.html)"`; the file input accepts `application/pdf,.json,application/json,.html,text/html` and is `multiple`. Multi-select attaches the notes to the PDF by SHA. Drag-and-drop highlights the reader and opens the files. Case 4 switches to that paper and toasts `"N notes attached to “<name>”."`. Case 5 shows the confirm `"Found notes for this PDF in “<folder>”: <file>. Open them?"` with `"Open notes"` / `"Not now"`.
+- **Watch:** The features page writes the prompt as `"Found notes for this PDF"` - matches.
 
 ### FEAT-115 - CLAIM: "Share & export" items
-**P1** * Regression * `features.html:330-336` vs FEAT-084 to FEAT-087, `src/app.js:2607 saveNotesNow()`, `2533 importNotesJSON()`
+**P1** * Regression * `features.html:330-336` vs FEAT-084 to FEAT-087, `savePdfWithNotes()`
 
 - **Pre:** `/app` with notes.
 - **Steps:**
   1. Verify each of the five bullets against the checks above.
-  2. Additionally: save notes JSON, then import it back with the import button (tooltip `"Import notes from a JSON file"`).
-- **Expect:** All five hold: single-file `.html`, read-only viewer with the made-with banner, round-trip re-open, export annotations to PDF, save/import notes JSON. Import toasts `"N notes imported."`
-- **Watch:** Explicit **Import** replaces this document's notes, while auto-attach merges. Importing a file from a different PDF prompts `"“<file>” was saved for a different PDF. Attach it to “<name>” anyway?"` only through the banner path, not the header import button.
+  2. Additionally: click "Save PDF with notes", then open the saved PDF with "Open PDF or bundle".
+- **Expect:** All five hold: single-file `.html`, read-only viewer with the made-with banner, round-trip re-open, export annotations to PDF, Save PDF with notes. Saving toasts `"Saved <name> with N notes inside."` (or `"Downloaded …"`), and the reopened PDF brings its notes back.
+- **Watch:** "Save PDF with notes" is a sidebar button (`#btnSavePdf`), not in the notes header; SHARE-131 to SHARE-135 cover it in depth.
 
 ### FEAT-116 - CLAIM: "Model & prompts" items
 **P1** * Regression * `features.html:338-345` vs FEAT-089, FEAT-090, FEAT-094 to FEAT-096, `src/app.js:2771,2778`
@@ -1460,9 +1459,9 @@
 | `src/app.js:2165 saveAndReask()` | FEAT-111 |
 | `src/app.js:2247 FILTERS` / `2248 openFilterPopover()` / `1689 passesFilter()` | FEAT-076, FEAT-112 |
 | `src/app.js:2264 fsSupported()` / `2451 scheduleFolderSync()` | FEAT-098 |
-| `src/app.js:2413 maybeOfferNotesFallback()` / `2422 showNotesBanner()` | FEAT-114 |
+| `attachNotesFile()` | FEAT-114 |
 | `src/app.js:2460 maybeShowSaveAsTip()` / `2503 saveAsFile()` | FEAT-099 |
-| `src/app.js:2524 downloadNotesJSON()` / `2533 importNotesJSON()` / `2607 saveNotesNow()` | FEAT-099, FEAT-115 |
+| `savePdfWithNotes()` | FEAT-099, FEAT-115 |
 | `src/app.js:2553 exportSelfContainedHTML()` / `3294 applyReadOnly()` | FEAT-084, FEAT-085 |
 | `src/app.js:2676 PROMPT_KEYS` / `2690 TOOL_KEYS` / `2717 templatesPaneHTML()` | FEAT-094, FEAT-095, FEAT-096 |
 | `src/app.js:2760 openSettings()` | FEAT-089, FEAT-092, FEAT-098, FEAT-117 |

@@ -7,7 +7,7 @@
 | **ID prefix** | SHELL |
 | **Scope** | `#sidebar` (brand, "Open PDF or bundle", "Share as HTML", Home/Recents/Starred/Trash, the document tree and its per-row actions, the Storage meter + settings gear), panel collapse/expand and the `#scrim` drawers, the `#rightResizer` column splitter, the `#notes` panel chrome (header buttons, search bar, count/sort footer, composer chrome) including the buttons injected at runtime, and all shell-level empty / fallback / read-only states. |
 | **Primary code** | `app.html:16-41`, `app.html:44-71`, `app.html:88-116`, `src/app.js:325-408`, `src/app.js:1132-1161`, `src/app.js:2602-2641`, `src/app.js:3058-3086`, `src/app.js:3180-3246`, `src/app.js:3294-3353`, `src/styles.css:26-86`, `src/styles.css:457-463`, `src/styles.css:538-618` |
-| **Checks** | 115 |
+| **Checks** | 111 |
 
 ## Contents
 - [1. Shell boot & three-pane layout](#1-shell-boot--three-pane-layout) - 9 checks
@@ -17,7 +17,7 @@
 - [5. Storage meter & settings gear](#5-storage-meter--settings-gear) - 9 checks
 - [6. Panel collapse, drawers & scrim](#6-panel-collapse-drawers--scrim) - 14 checks
 - [7. Column splitter (drag to resize)](#7-column-splitter-drag-to-resize) - 10 checks
-- [8. Notes panel chrome & injected buttons](#8-notes-panel-chrome--injected-buttons) - 16 checks
+- [8. Notes panel chrome & injected buttons](#8-notes-panel-chrome--injected-buttons) - 12 checks
 - [9. Empty, error & read-only states](#9-empty-error--read-only-states) - 9 checks
 - [10. Persistence, stress & cross-cutting edges](#10-persistence-stress--cross-cutting-edges) - 9 checks
 
@@ -802,7 +802,7 @@
 - **Pre:** App loaded (any document).
 - **Steps:**
   1. Read the notes panel header left to right.
-- **Expect:** The word "Notes" at 20px bold, then a row of icon buttons in this order: save (floppy), import (arrow-into-file), PDF badge, funnel, search, trash, and finally » .
+- **Expect:** The word "Notes" at 20px bold, then a row of icon buttons in this order: PDF badge, funnel, search, trash, and finally » .
 - **Watch:** `injectNotesButtons()` inserts each button *before* `#btnFilter` — inserting in the wrong order, or running the function twice, reorders or duplicates the row.
 
 ### SHELL-083 - The legacy "⋯" and "⋮" menus are gone
@@ -820,46 +820,8 @@
 - **Pre:** App loaded.
 - **Steps:**
   1. Hover each injected button in turn.
-- **Expect:** Verbatim: "Save notes (JSON; auto-saves to your folder when one is set)", "Import notes from a JSON file", "Export annotations to PDF", "Delete all notes for this document".
+- **Expect:** Verbatim: "Export annotations to PDF", "Delete all notes for this document".
 - **Watch:** These are the only labels these icon-only buttons have — a dropped `title` makes the row unusable for anyone who does not already know the icons.
-
-### SHELL-085 - Save notes → native Save As
-**P0** * Functional * Chromium only * `src/app.js:2607-2617 saveNotesNow()`, `src/app.js:2503 saveAsFile()`
-
-- **Pre:** Chrome/Edge, a document with ≥ 1 note, no sync folder configured.
-- **Steps:**
-  1. Click the save button.
-- **Expect:** A native Save As dialog pre-filled with `<document name>.notes.json`. On save, a toast "Saved <file name>." On Cancel, **nothing** is written and no toast appears.
-- **Watch:** Cancel must not fall through to a silent download — that was the whole point of the Save As work.
-
-### SHELL-086 - Save notes → one-time tip in Firefox/Safari
-**P1** * Functional * Firefox/Safari only * `src/app.js:2460-2496 maybeShowSaveAsTip()`
-
-- **Pre:** Firefox (or Safari). Clear `localStorage['srw_saveas_tip']` first.
-- **Steps:**
-  1. Click the save button.
-- **Expect:** A modal headed "Choose where your files save" with the sentence "In Firefox, turn on one setting to pick where each download goes — and overwrite instead of piling up “(1)” copies." (Safari says "In Safari"), a numbered stepper, a highlighted setting box reading "Always ask you where to save files" (Firefox) / "Ask for each download" (Safari), and a single "Got it" button. The notes file also downloads.
-  2. Click "Got it", then click save again — the modal must **not** reappear.
-- **Watch:** The tip must never appear in Chrome/Edge (gated on `'showSaveFilePicker' in window`); Escape and Enter both dismiss it.
-
-### SHELL-087 - Save button "saved" flash
-**P2** * Visual * `src/app.js:2602 flashSaved()`, `src/styles.css:119`
-
-- **Pre:** Any browser, a document with notes.
-- **Steps:**
-  1. Complete a save and watch the save button for ~1.5 s.
-- **Expect (intended):** The button briefly turns green with a pale green background, then reverts.
-- **Watch:** As shipped this does not render: `flashSaved()` adds only the `saved` class, but the rule is `.icon-btn.save-btn.saved` and nothing ever adds `save-btn`. Log it as a cosmetic defect; it is also the check that proves any fix works.
-
-### SHELL-088 - Import notes button opens a JSON picker
-**P1** * Functional * `src/app.js:2533-2537 importNotesJSON()`
-
-- **Pre:** A document open.
-- **Steps:**
-  1. Click the import button, pick a valid `.notes.json` exported from the same document.
-  2. Repeat with a `.json` file that is not a notes file.
-- **Expect:** First: a toast "<n> notes imported." and the cards appear. Second: a toast "That file has no notes to import." (or "Could not read that JSON: …" for malformed JSON), styled as an error (dark red) and lasting ~6 s.
-- **Watch:** Import **replaces** this document's notes (no merge) — verify the existing notes are gone afterwards, which is the documented behaviour and easy to regress into a merge.
 
 ### SHELL-089 - Export-to-PDF button opens the export view
 **P1** * Functional * `src/app.js:2630 injectNotesButtons()`, `src/app.js:2846 openExport()`
@@ -1014,7 +976,7 @@
 - **Pre:** A `.annotated.html` produced by "Share as HTML", opened from disk (file://).
 - **Steps:**
   1. Inspect the sidebar and the notes header.
-- **Expect:** "Open PDF or bundle", "Share as HTML", the settings gear, the Storage block, the composer, and the notes save/import/trash buttons are all hidden. The library shows one row with the shared paper's name. A dark bar is pinned to the bottom reading "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX" with "pairedx.com" as a link.
+- **Expect:** "Open PDF or bundle", "Save PDF with notes", "Share as HTML", the settings gear, the Storage block, the composer, and the notes trash button are all hidden. The library shows one row with the shared paper's name. A dark bar is pinned to the bottom reading "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX" with "pairedx.com" as a link.
 - **Watch:** The export-to-PDF button and the notes search/funnel are deliberately *not* hidden — confirm they still work and do not attempt to write state.
 
 ### SHELL-105 - Read-only file: trashing the only document
@@ -1171,11 +1133,6 @@
 | `.col-resizer` styles `src/styles.css:614-618` | SHELL-072, SHELL-073, SHELL-078 |
 | `#notes` header + `<h2>Notes</h2>` `app.html:89-96` | SHELL-082 |
 | `injectNotesButtons()` src/app.js:2618 | SHELL-082, SHELL-083, SHELL-084 |
-| `#btnSaveNotes` + `saveNotesNow()` src/app.js:2607 | SHELL-085, SHELL-086, SHELL-087, SHELL-104 |
-| `saveAsFile()` src/app.js:2503 | SHELL-085, SHELL-086 |
-| `maybeShowSaveAsTip()` src/app.js:2460 | SHELL-086 |
-| `flashSaved()` src/app.js:2602 + `.save-btn.saved` `src/styles.css:119` | SHELL-087 |
-| `#btnImportNotes` + `importNotesJSON()` src/app.js:2533 | SHELL-088, SHELL-104 |
 | `#btnExportPdf` + `openExport()` src/app.js:2846 | SHELL-089, SHELL-104 |
 | `#btnClearNotes` + `clearActiveNotes()` src/app.js:2634 | SHELL-090, SHELL-091 |
 | `#btnNotesSearch` / `#ntSearchbar` / `#notesSearchInput` `app.html:93,98-101` | SHELL-092 |
@@ -1195,7 +1152,7 @@
 ## Deliberately not covered here
 
 - Drag-and-drop of a PDF / `.notes.json` / `.annotated.html` onto the reader, and the `#reader.drop-hint` overlay copy "Drop a PDF (+ its .notes.json), or a shared .html, to open it" - covered in the document open, import & notes-attach checklist.
-- The `.notes.json` auto-attach flow: `attachNotesFile()`, `maybeOfferFolderNotes()`, the "Open notes file…" top banner, and the folder-sync (`showDirectoryPicker`) settings - covered in the notes storage & sync checklist.
+- The `.notes.json` auto-attach flow: `attachNotesFile()`, `maybeOfferFolderNotes()`, and the folder-sync (`showDirectoryPicker`) settings - covered in the notes storage & sync checklist.
 - Full contents of the Settings modal (AI & Tools fields, Templates editors, Storage tab) beyond opening and dismissing it - covered in the settings & providers checklist.
 - Note card anatomy, threads, filters semantics, tags, editing and deletion of individual notes - covered in the notes panel & cards checklist.
 - Reader toolbar controls (page box, zoom, tool buttons, continuous scroll, find bar, screenshot capture) - covered in the reader & navigation checklist.

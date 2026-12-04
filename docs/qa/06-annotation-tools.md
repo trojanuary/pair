@@ -930,10 +930,10 @@ The automated regression generates its own PDF and runs locally. With Python Pla
 
 - **Pre:** Several highlights, one comment, one screenshot on the sample.
 - **Steps:**
-  1. Export the notes JSON for the document.
-  2. Delete a couple of notes, then import the file back.
+  1. Let folder sync write the document's `.notes.json` (Settings → Storage → "Choose folder…", Chrome/Edge) and copy it out of the folder.
+  2. Delete a couple of notes, then choose the copy with "Open PDF or bundle".
 - **Expect:** All bands, boxes and pins return in their original positions with numbering recomputed 1..N. Screenshot thumbnails render (their data URLs pass the raster-only `safeImgSrc` filter).
-- **Watch:** Import replaces this document's notes by default; anchoring must come purely from the stored fractional rects, with no re-derivation from the PDF text.
+- **Watch:** Opening the file merges by id, so the deleted notes come back and the rest are not duplicated; anchoring must come purely from the stored fractional rects, with no re-derivation from the PDF text.
 
 ### ANN-098 - Anchors on an OCR'd (scanned) page
 **P1** * Functional * `src/app.js:788, 482 applyOcrLayer()`

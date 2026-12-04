@@ -7,14 +7,14 @@
 | **ID prefix** | DOC |
 | **Scope** | Opening PDFs / `.notes.json` / shared `.annotated.html` / multi-file / drag-and-drop; SHA-256 content addressing and de-duplication; switching documents; star / trash / restore / purge; the Home, Recents, Starred and Trash views; the bundled sample paper and its seeding; the reader fallback when a document cannot load. |
 | **Primary code** | `src/app.js:54-118`, `src/app.js:177-408`, `src/app.js:2266-2449`, `src/app.js:3009-3022`, `src/app.js:3058-3085`, `src/app.js:3180-3210`, `src/app.js:3283-3353`, `app.html:16-41`, `src/styles.css:54-81`, `src/styles.css:453-454`, `src/styles.css:657-674` |
-| **Checks** | 122 |
+| **Checks** | 118 |
 
 ## Contents
 - [1. Boot and the bundled sample](#1-boot-and-the-bundled-sample) - 12 checks
 - [2. Opening a PDF via the file picker](#2-opening-a-pdf-via-the-file-picker) - 14 checks
 - [3. SHA-256 content addressing and de-duplication](#3-sha-256-content-addressing-and-de-duplication) - 12 checks
 - [4. Drag-and-drop onto the reader](#4-drag-and-drop-onto-the-reader) - 10 checks
-- [5. Notes sidecars: matching and attaching](#5-notes-sidecars-matching-and-attaching) - 15 checks
+- [5. Notes sidecars: matching and attaching](#5-notes-sidecars-matching-and-attaching) - 11 checks
 - [6. Shared .annotated.html import](#6-shared-annotatedhtml-import) - 10 checks
 - [7. Switching documents](#7-switching-documents) - 11 checks
 - [8. Library views: Home, Recents, Starred, Trash](#8-library-views-home-recents-starred-trash) - 13 checks
@@ -29,7 +29,7 @@
 | `paper-a.pdf` | Any real multi-page PDF, ~2-10 MB. |
 | `paper-a-renamed.pdf` | A byte-identical copy of `paper-a.pdf` under a different filename. |
 | `paper-a-tweaked.pdf` | `paper-a.pdf` with one byte changed (e.g. append a space to the trailing `%%EOF` line). |
-| `paper-a.notes.json` | Produced by the Save-notes button while `paper-a.pdf` is active. |
+| `paper-a.notes.json` | Written by folder sync (Settings → Storage → "Choose folder…", Chrome/Edge) while `paper-a.pdf` is active, with 5 notes. Copy it out of the folder before use: folder sync keeps rewriting the original. |
 | `huge.pdf` | A PDF over 50 MB / 400+ pages. |
 | `fake.pdf` | A text file renamed to `.pdf`. |
 | `notes.txt` | Any plain-text file. |
@@ -97,7 +97,7 @@
 
 - **Pre:** Clean profile, sample active.
 - **Steps:**
-  1. Save the sample's notes (notes-panel Save button) and open the resulting JSON in a text editor.
+  1. Connect folder sync (Settings → Storage → "Choose folder…", Chrome/Edge); it writes the sample's notes file at once. Open that `.notes.json` in a text editor.
 - **Expect:** `document.sha256` is `null` and `document.name` is "BERT — Devlin et al. 2019 (NAACL).pdf".
 - **Watch:** Because the sample has no `sha`, it can never win the content-addressed dedupe branch in `openPdfFile()` (`src/app.js:231`) or the sha branch in `attachNotesFile()` (`src/app.js:314`). Checks DOC-034 and DOC-051 depend on this; if a build starts stamping the sample's real hash, both change behaviour.
 
@@ -447,7 +447,7 @@
 - **Pre:** Clean profile. Have `paper-a.pdf` and `paper-a.notes.json` (5 notes) side by side in a folder.
 - **Steps:**
   1. Select both files and drop them onto the reader in one gesture.
-- **Expect:** "Opened paper-a.pdf — highlight text or capture a figure to start." then "5 notes attached to “paper-a.pdf”." The notes panel shows 5 cards and the page shows their highlights. No "Have notes for …" banner appears.
+- **Expect:** "Opened paper-a.pdf — highlight text or capture a figure to start." then "5 notes attached to “paper-a.pdf”." The notes panel shows 5 cards and the page shows their highlights.
 - **Watch:** Ordering matters — PDFs are opened before notes are processed (`src/app.js:267` then `268`); a reordering means the notes have no document to match and you get the "don’t match an open document" error instead.
 
 ### DOC-043 - Dropping outside the reader is not handled
@@ -512,7 +512,7 @@
 ### DOC-049 - Notes match by SHA-256 even when the PDF was renamed
 **P0** * Functional * `src/app.js:314 attachNotesFile()`
 
-- **Pre:** `paper-a.pdf` open with 5 notes; save them to `paper-a.notes.json`; then delete the document from the library entirely (Trash → Delete forever) and clear its notes.
+- **Pre:** `paper-a.pdf` open with the 5 notes of `paper-a.notes.json`; then delete the document from the library entirely (Trash → Delete forever) and clear its notes.
 - **Steps:**
   1. Open `paper-a-renamed.pdf` (different filename, same bytes).
   2. Then open `paper-a.notes.json` on its own via the picker.
@@ -531,10 +531,10 @@
 ### DOC-051 - Notes match by filename as the last resort
 **P1** * Edge * `src/app.js:316-318 attachNotesFile()`, `src/app.js:2266 notesFileName()`
 
-- **Pre:** Clean profile (sample present, `sha` absent — see DOC-006). Save the sample's notes; the file will be named exactly `BERT _ Devlin et al. 2019 _NAACL_.notes.json`.
+- **Pre:** Clean profile (sample present, `sha` absent — see DOC-006). Let folder sync write the sample's notes (as in DOC-006) and copy the file out of the folder; it is named exactly `BERT _ Devlin et al. 2019 _NAACL_.notes.json`.
 - **Steps:**
   1. Delete 3 sample notes so the counter shows 9.
-  2. Open that saved `.notes.json` on its own via the picker.
+  2. Open that copy on its own via the picker.
 - **Expect:** Toast "12 notes attached to “BERT — Devlin et al. 2019 (NAACL).pdf”." and the counter is back to 12 — matched only by the sanitised filename, since the sample has no sha.
 - **Watch:** `notesFileName()` maps every character outside `[\w.\- ]` to `_`, so the em dash and parentheses become underscores. Renaming `SAMPLE_DOC_NAME` (DOC-012) or changing that regex silently breaks this match for every previously exported sidecar.
 
@@ -568,10 +568,10 @@
 ### DOC-055 - Attaching merges by id, newest wins
 **P1** * State * `src/app.js:2316 applyNotesJSON()`, `src/app.js:322 attachNotesFile()`
 
-- **Pre:** `paper-a.pdf` open with 5 notes. Save `paper-a.notes.json`.
+- **Pre:** `paper-a.pdf` open with the 5 notes of `paper-a.notes.json`.
 - **Steps:**
   1. In the app, edit the text of note #1 and add a brand-new note #6.
-  2. Re-open the *saved* `paper-a.notes.json` (which has the old text and no note #6).
+  2. Re-open the fixture `paper-a.notes.json` (which has the old text and no note #6).
 - **Expect:** Toast "5 notes attached to “paper-a.pdf”." The counter reads **6**, not 5 and not 11. Note #6 survives (it is not in the file). Note #1 keeps your newer edit, because merge is newest-wins on `updated_at`.
 - **Watch:** The reported count is `incoming.length` (5), not the resulting total — that mismatch is intentional; do not "fix" it into the merged count without checking every caller's copy.
 
@@ -591,7 +591,7 @@
 - **Steps:**
   1. Attach it.
 - **Expect:** "1 note attached to “paper-a.pdf”." — singular, no "s".
-- **Watch:** Same ternary appears in `importSharedHTML` (`src/app.js:307`), `openNotesFileFor` (`src/app.js:2445`), `loadNotesFromFolder` (`src/app.js:2366`) and `maybeOfferFolderNotes` (`src/app.js:2408`) — check all five if the pluralisation helper is refactored.
+- **Watch:** Same ternary appears in `importSharedHTML` (`src/app.js:307`), `loadNotesFromFolder` (`src/app.js:2366`) and `maybeOfferFolderNotes` (`src/app.js:2408`) — check all four if the pluralisation helper is refactored.
 
 ### DOC-058 - A notes file with zero annotations attaches silently
 **P1** * Edge * `src/app.js:322-323 attachNotesFile()`
@@ -602,36 +602,6 @@
 - **Expect:** The PDF opens normally; **no** attach toast at all (`if (n)` is false). Existing notes on that document are unchanged — an empty file does not wipe them, because merge mode is used.
 - **Watch:** If the merge flag is ever dropped from this call site, an empty sidecar becomes a note-eraser.
 
-### DOC-059 - Fallback banner when a lone PDF opens with no notes
-**P1** * Copy * `src/app.js:274 openFiles()`, `src/app.js:2413 maybeOfferNotesFallback()`, `src/app.js:2422 showNotesBanner()`
-
-- **Pre:** Storage mode is "browser" (Settings → Storage shows a "Choose folder…" button, not a folder name). Clean-ish profile.
-- **Steps:**
-  1. Open `paper-a.pdf` alone.
-- **Expect:** A dark strip slides down from the top of the window reading "Have notes for **paper-a.pdf**? Open its **.notes.json** to load them." with a blue button "Open notes file…" and a "✕" dismiss button (aria-label "Dismiss"). The page underneath stays fully usable — no backdrop.
-- **Watch:** The banner is positioned by `restackBanners()` (`src/app.js:737`); with an OCR banner also on screen the two must stack, not overlap.
-
-### DOC-060 - The fallback banner is offered only once per document
-**P1** * State * `src/app.js:2415-2417 maybeOfferNotesFallback()`
-
-- **Pre:** DOC-059 just run.
-- **Steps:**
-  1. Dismiss the banner with "✕".
-  2. Switch to another document and back.
-  3. Reload the page and open `paper-a.pdf` again from disk.
-- **Expect:** The banner never reappears for that document (`doc.notesAsked` persists).
-- **Watch:** The flag is set *before* the user acts, so cancelling the picker also burns the offer — intended anti-nag behaviour, not a bug.
-
-### DOC-061 - Banner → "Open notes file…" with a mismatched sidecar warns first
-**P1** * Functional * `src/app.js:2435 openNotesFileFor()`
-
-- **Pre:** Banner showing for `paper-a.pdf`; have `paper-b.notes.json` saved for a different PDF (different `document.sha256`).
-- **Steps:**
-  1. Click "Open notes file…".
-  2. Choose `paper-b.notes.json`.
-- **Expect:** A modal reading "“paper-b.notes.json” was saved for a different PDF. Attach it to “paper-a.pdf” anyway?" with buttons "Cancel" and "Attach". Choosing "Cancel" imports nothing. Choosing "Attach" imports and toasts "N notes loaded."
-- **Watch:** The warning only fires when *both* hashes exist. A sidecar saved for the sample (`sha256: null`) attaches with no warning at all.
-
 ### DOC-062 - Folder mode offers matching notes on open
 **P1** * Functional * Chromium only * `src/app.js:2396 maybeOfferFolderNotes()`, `src/app.js:2373 findFolderNotes()`
 
@@ -640,15 +610,6 @@
   1. Open `paper-a.pdf` from disk.
 - **Expect:** After the "Opened …" toast, a modal reads "Found notes for this PDF in “<folder>”: paper-a.notes.json. Open them?" with buttons "Not now" and "Open notes". Confirming toasts "N notes loaded from “<folder>”."
 - **Watch:** The permission re-grant is captured during the picker click (`src/app.js:224`) because `requestPermission()` needs a user gesture; on a fresh session with no gesture the offer silently never appears.
-
-### DOC-063 - Folder mode suppresses the manual fallback banner
-**P1** * Functional * Chromium only * `src/app.js:274 openFiles()`
-
-- **Pre:** Folder mode configured (DOC-062), folder contains no notes for `paper-b.pdf`.
-- **Steps:**
-  1. Open `paper-b.pdf` alone.
-- **Expect:** No "Have notes for …" banner (the `storageCfg().mode !== 'folder'` guard blocks it) and no folder modal either, since nothing was found.
-- **Watch:** In Firefox/Safari `fsSupported()` is false, so mode can never be `folder` and the banner is the only path — verify both browsers.
 
 ---
 
@@ -796,14 +757,14 @@
 - **Expect:** No re-render of the reader, no flicker, scroll position and selection preserved, no toast.
 - **Watch:** Without the early return each click re-parses the PDF — very visible on `huge.pdf` as a multi-second blank.
 
-### DOC-079 - Switching clears stale banners
+### DOC-079 - Switching clears a stale banner
 **P1** * Functional * `src/app.js:205-206 switchDoc()`
 
-- **Pre:** Open `paper-a.pdf` alone so the "Have notes for **paper-a.pdf**?" banner is showing (DOC-059).
+- **Pre:** Open a scanned PDF so the OCR banner ("This looks like a **scanned PDF** …") is showing; do not run OCR.
 - **Steps:**
   1. Without dismissing the banner, click the sample row.
 - **Expect:** The banner disappears immediately. It does not reappear on the sample and does not leave a gap at the top of the reader.
-- **Watch:** Both `#notesBanner` and `#ocrBanner` are removed here. `restackBanners()` is **not** called afterwards, so if a second banner was stacked below it may keep its offset — check with two banners on screen.
+- **Watch:** `switchDoc()` removes `#ocrBanner` by id; a banner that survived the switch would offer OCR for a document that is no longer shown.
 
 ### DOC-080 - Switching cancels an in-flight OCR run
 **P1** * State * `src/app.js:206 switchDoc()`, `src/app.js:753 runOcr()`
@@ -1222,7 +1183,7 @@
 - **Pre:** `paper-a.annotated.html` on disk. Open it by double-clicking (file:// origin), in a browser profile that already has a populated PairedX library on pairedx.com.
 - **Steps:**
   1. Read the library list, try every visible control, then reload the file.
-- **Expect:** Exactly one row, labelled with the bundle's document name — **none** of your real library appears. The "Open PDF or bundle" button, file input, highlight/comment/screenshot tools, composer, save/import/clear-notes and Settings buttons are all hidden, as is the storage strip. A bottom banner reads "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX". After the reload the state is identical — nothing was persisted.
+- **Expect:** Exactly one row, labelled with the bundle's document name — **none** of your real library appears. The "Open PDF or bundle" button, file input, highlight/comment/screenshot tools, composer, "Save PDF with notes", the clear-notes and Settings buttons are all hidden, as is the storage strip. A bottom banner reads "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX". After the reload the state is identical — nothing was persisted.
 - **Watch:** `save()` returns immediately when `READONLY` (`src/app.js:152`); a leak would let a shared file write over the recipient's real `srw_state_v1` on the same origin.
 
 ---
@@ -1244,7 +1205,7 @@
 | `loadDocBytes()` src/app.js:196 | DOC-007, DOC-008, DOC-030, DOC-113, DOC-116 |
 | `switchDoc()` src/app.js:203 | DOC-017, DOC-036, DOC-074 - DOC-084, DOC-113, DOC-117 |
 | `openPdfFile()` src/app.js:219 | DOC-015 - DOC-018, DOC-020, DOC-022 - DOC-038, DOC-118 |
-| `openFiles()` src/app.js:255 | DOC-014, DOC-019, DOC-020, DOC-025, DOC-026, DOC-041 - DOC-046, DOC-053, DOC-059, DOC-063, DOC-072 |
+| `openFiles()` src/app.js:255 | DOC-014, DOC-019, DOC-020, DOC-025, DOC-026, DOC-041 - DOC-046, DOC-053, DOC-072 |
 | `importSharedHTML()` src/app.js:279 | DOC-064 - DOC-073 |
 | `attachNotesFile()` src/app.js:310 | DOC-042, DOC-049 - DOC-052, DOC-054 - DOC-058 |
 | `toggleStar()` src/app.js:325 | DOC-098, DOC-099, DOC-100 |
@@ -1260,11 +1221,8 @@
 | `applyNotesJSON()` src/app.js:2316 | DOC-055, DOC-058, DOC-069 |
 | `notesDirHandle()` src/app.js:2343 | DOC-062 |
 | `findFolderNotes()` src/app.js:2373 | DOC-062 |
-| `maybeOfferFolderNotes()` src/app.js:2396 | DOC-062, DOC-063 |
-| `maybeOfferNotesFallback()` src/app.js:2413 | DOC-059, DOC-060, DOC-063 |
-| `showNotesBanner()` src/app.js:2422 | DOC-059, DOC-079 |
-| `openNotesFileFor()` src/app.js:2435 | DOC-061 |
-| `confirmDialog()` src/app.js:2176 | DOC-061, DOC-062, DOC-108, DOC-109, DOC-111 |
+| `maybeOfferFolderNotes()` src/app.js:2396 | DOC-062 |
+| `confirmDialog()` src/app.js:2176 | DOC-062, DOC-108, DOC-109, DOC-111 |
 | `seed()` src/app.js:3009 | DOC-002 - DOC-005, DOC-112 |
 | file input wiring src/app.js:3066-3068 | DOC-013, DOC-014, DOC-018, DOC-019 |
 | drag-and-drop wiring src/app.js:3071-3084 | DOC-039 - DOC-048 |
@@ -1284,7 +1242,7 @@
 | `.doc-act` hover/star/danger styling src/styles.css:74-80 | DOC-095 |
 | `.lib-empty` src/styles.css:81 | DOC-091 |
 | `#readerFallback` / `.fb-card` src/styles.css:453-454 | DOC-021, DOC-103, DOC-113 |
-| `.top-banner` + `.tb-act` / `.tb-x` src/styles.css:657-670 | DOC-059, DOC-079 |
+| `.top-banner` + `.tb-act` / `.tb-x` src/styles.css:657-670 | DOC-079 |
 | `#reader.drop-hint` + `::after` prompt src/styles.css:673-674 | DOC-039, DOC-040, DOC-047 |
 | "Opened <name> — highlight text or capture a figure to start." | DOC-015, DOC-020, DOC-021, DOC-031 - DOC-034, DOC-041, DOC-042 |
 | "Reopened <name> — same paper, your notes are here." | DOC-018, DOC-027 - DOC-030, DOC-036 - DOC-038, DOC-115 |
@@ -1301,9 +1259,7 @@
 | "“<file>” has no embedded PDF." | DOC-068 |
 | "Opened <name> — N notes loaded. Keep annotating." / "Opened <name>." | DOC-064, DOC-069, DOC-071 |
 | "Could not open <file>: …" / "Could not open dropped files: …" | DOC-026, DOC-047 |
-| "Have notes for <name>? Open its .notes.json to load them." + "Open notes file…" | DOC-059, DOC-061 |
 | "Found notes for this PDF in “<folder>”: <file>. Open them?" | DOC-062 |
-| "“<file>” was saved for a different PDF. Attach it to “<doc>” anyway?" | DOC-061 |
 | "Trash is empty." / "No starred documents yet." / "No documents yet — use “Open PDF or bundle” to add one." | DOC-091 |
 | "Your library is empty" + "Use Open PDF or bundle (top-left)…" | DOC-103, DOC-116 |
 | "Open this file directly to read the PDF" + "Engine note:" | DOC-021, DOC-113 |
@@ -1318,11 +1274,11 @@
 ## Deliberately not covered here
 
 - **`locateQuote()` (`src/app.js:795`) and `rectsForQuote()` (`src/app.js:3029`)** - both are defined but have **zero call sites** at this revision (verified by grep across `src/app.js`, `app.html`, `index.html`, `features.html`), so no manual step can exercise them. If a future build re-enables quote re-anchoring on document open, add checks for the `FALLBACK` rect `{x:0.14, y:0.2, w:0.72, h:0.03}`, the 60/40/24/14-character prefix ladder, the 4-line cap, and the null return when no page contains the quote.
-- **Notes storage folder setup UI** (Settings → Storage, "Choose folder…", "Change folder", "Turn off", `chooseNotesFolder()`, `writeNotesToFolder()`, `loadNotesFromFolder()`, `scheduleFolderSync()`) - covered in *Settings and notes storage*. This document only exercises folder mode where it changes document-open behaviour (DOC-062, DOC-063).
-- **Saving and exporting notes** (`saveNotesNow()`, `saveAsFile()`, `downloadNotesJSON()`, `importNotesJSON()`, `maybeShowSaveAsTip()`, `clearActiveNotes()`) - covered in *Notes export, import and sharing*. Here they appear only as fixture generators.
+- **Notes storage folder setup UI** (Settings → Storage, "Choose folder…", "Change folder", "Turn off", `chooseNotesFolder()`, `writeNotesToFolder()`, `loadNotesFromFolder()`, `scheduleFolderSync()`) - covered in *Settings and notes storage*. This document only exercises folder mode where it changes document-open behaviour (DOC-062).
+- **Saving notes** (`savePdfWithNotes()`, `saveAsFile()`, `maybeShowSaveAsTip()`, `clearActiveNotes()`) - covered in *Notes export, import and sharing*. Folder sync appears here only as a fixture generator.
 - **Building a share file** (`exportSelfContainedHTML()`) - covered in *Notes export, import and sharing*; this document covers only the **import** direction.
 - **Import sanitisation internals** (`sanitizeImportedNotes()`, `sanitizeImportedAnnotation()`, `sanitizeImportedMessage()`, `safeImgSrc()`, the id/size caps) - covered in *Security and untrusted input*.
-- **OCR detection, banner and run** (`detectAndOfferOcr()`, `showOcrBanner()`, `runOcr()`, `loadOcrStore()`) - covered in *OCR and scanned documents*; only the switch-cancels-OCR interaction is checked here (DOC-080).
+- **OCR detection, banner and run** (`detectAndOfferOcr()`, `showOcrBanner()`, `runOcr()`, `loadOcrStore()`) - covered in *OCR and scanned documents*; only the switch-clears-banner and switch-cancels-OCR interactions are checked here (DOC-079, DOC-080).
 - **Reader rendering, zoom, continuous mode, pinch and in-document search** - covered in *Reader and navigation*.
 - **Note creation, threads, tags, filters and AI** - covered in *Notes and annotations* and *AI and providers*.
 - **Panel collapse, drawers, resizing and mobile layout** - covered in *Layout and responsive shell*.

@@ -1,12 +1,12 @@
 # PairedX QA suite
 
-**2,132 manual checks across 18 documents**, covering every button, menu, option, state, message and platform behaviour in the product — the landing page, the features page, and the app itself.
+**2,093 manual checks across 18 documents**, covering every button, menu, option, state, message and platform behaviour in the product — the landing page, the features page, and the app itself.
 
 Run this whenever the UI is reworked or a feature is added, to prove nothing regressed.
 
 | | |
 |---|---|
-| **Checks** | 2,134 — 715 P0 · 1,078 P1 · 341 P2 |
+| **Checks** | 2,095 — 700 P0 · 1,059 P1 · 336 P2 |
 | **Authored against** | `main` @ `25be159` |
 | **Scope** | `index.html`, `features.html`, `app.html`, `src/app.js` (234 functions), `src/styles.css`, `api/ai.js`, `api/ai-image.js` |
 | **Type** | Manual QA. There is **no automated test suite** in this repo — this is the regression net. |
@@ -25,33 +25,33 @@ Run this whenever the UI is reworked or a feature is added, to prove nothing reg
 |---|---|---|---|
 | 01 | [Landing page](01-landing-page.md) | `LAND` | 130 |
 | 02 | [Features page](02-features-page.md) | `FEAT` | 128 |
-| 03 | [App shell & library](03-app-shell-and-library.md) | `SHELL` | 115 |
-| 04 | [Document lifecycle](04-document-lifecycle.md) | `DOC` | 122 |
+| 03 | [App shell & library](03-app-shell-and-library.md) | `SHELL` | 111 |
+| 04 | [Document lifecycle](04-document-lifecycle.md) | `DOC` | 118 |
 | 05 | [Reader & navigation](05-reader-and-navigation.md) | `READ` | 126 |
 | 06 | [Annotation tools](06-annotation-tools.md) | `ANN` | 128 |
 | 07 | [Notes panel](07-notes-panel.md) | `NOTE` | 128 |
 | 08 | [AI & agent](08-ai-and-agent.md) | `AI` | 130 |
-| 09 | [OCR](09-ocr.md) | `OCR` | 124 |
-| 10 | [Storage & persistence](10-storage-and-persistence.md) | `STOR` | 130 |
+| 09 | [OCR](09-ocr.md) | `OCR` | 123 |
+| 10 | [Storage & persistence](10-storage-and-persistence.md) | `STOR` | 108 |
 | 11 | [Share & export](11-share-and-export.md) | `SHARE` | 130 |
-| 12 | [Settings & templates](12-settings-and-templates.md) | `SET` | 105 |
-| 13 | [Security & privacy](13-security-and-privacy.md) | `SEC` | 112 |
+| 12 | [Settings & templates](12-settings-and-templates.md) | `SET` | 103 |
+| 13 | [Security & privacy](13-security-and-privacy.md) | `SEC` | 111 |
 | 14 | [Responsive, mobile & touch](14-responsive-mobile-touch.md) | `RESP` | 105 |
 | 15 | [Accessibility](15-accessibility.md) | `A11Y` | 107 |
-| 16 | [Cross-browser & platform](16-cross-browser-and-platform.md) | `XB` | 104 |
+| 16 | [Cross-browser & platform](16-cross-browser-and-platform.md) | `XB` | 102 |
 | 17 | [Performance & limits](17-performance-and-limits.md) | `PERF` | 100 |
-| 18 | [Error states & recovery](18-error-states-and-recovery.md) | `ERR` | 110 |
+| 18 | [Error states & recovery](18-error-states-and-recovery.md) | `ERR` | 107 |
 
 Process documents: **00** (test plan) · **19** (smoke suite) · **20** (new-feature gate).
 
 ## How a check reads
 
 ```
-### STOR-060 - Chromium: choosing an existing file overwrites it in place
-**P0** · Functional · Chromium only · `src/app.js:2607 saveNotesNow()`
+### SHARE-031 - Saving over an existing file overwrites in place
+**P1** · Functional · Chromium only · `src/app.js:2514-2518 saveAsFile()`
 
 - **Pre:**    A document with at least one note; Chrome or Edge.
-- **Steps:**  1. Click Save …
+- **Steps:**  1. Click Share as HTML …
 - **Expect:** … including exact copy in quotes
 - **Watch:**  the specific way this actually breaks
 ```
@@ -85,7 +85,6 @@ Writing these checks surfaced real bugs in the shipped product. Each is captured
 | ~~**S1**~~ **FIXED** | `SEC-013` | **Stored XSS — fixed.** `sanitizeImportedAnnotation()` never sanitised `page`, and `page` was interpolated **unescaped** into HTML at four sites, so a hostile `.notes.json` / `.annotated.html` executed script (verified with a working payload) and could read the API key from `localStorage`. **Fixed:** `page`/`anchor` are now coerced to integers via `impInt()` in the sanitiser, and every HTML render site is wrapped in `esc()`. Re-verified: the same payload no longer fires and renders as inert text. `SEC-013` is now a regression guard. |
 | **S3** | `SEC-072` | **Shared files phone home.** `exportSelfContainedHTML()` strips the two Vercel analytics tags but leaves `app.html:7,9,10` — the cdnjs preconnect and the Google Fonts preconnect + stylesheet. Every shared `.annotated.html` contacts `fonts.googleapis.com` on open, leaking the recipient's IP and user-agent. Contradicts the code's own comment, *"a shared file must not phone home."* |
 | **S4** | `SEC-066` | **Read-only bundles still write.** `idbPut()` (`src/app.js:133`) has no `READONLY` guard although `save()` does (`:152`). `ocrBanner` is not in the `applyReadOnly()` hide-list, so OCR can run in a shared read-only file and write `ocr:<sha>` to IndexedDB. Contradicts *"a shared read-only file never mutates storage."* |
-| **S4** | `SHELL-087` | **Save confirmation never shows.** `flashSaved()` adds only `saved`, but the CSS requires `.icon-btn.save-btn.saved` (`src/styles.css:119`) and the button is created with `class="icon-btn"` alone. The green flash is dead code. |
 | **S3** | `FEAT-109` et al. | **Marketing over-promises.** `features.html` claims *page thumbnails* (0 implementations in `src/app.js`), *"Streaming answers"* (no `stream: true`, `EventSource` or `ReadableStream` anywhere in `src/app.js` or `api/ai.js` — answers arrive in one response), and *"One-click Vercel deploy"* (the README documents a 6-step fork-and-import). |
 | **S4** | `FEAT-034`, `FEAT-047` | **Stale screenshots.** `01-workspace.jpg` and `feat-library.jpg` still show the retired *NIPS-2017-attention* sample instead of the shipped BERT paper; `03-toolbar.png` shows 5 tools including a retired text tool, while `app.html` ships 4 (`toolCursor`, `toolHi`, `toolComment`, `toolShot`). A dead `'toolText'` reference also survives in `applyReadOnly()`. |
 
