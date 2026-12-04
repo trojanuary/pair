@@ -2926,7 +2926,7 @@ async function chooseNotesFolder() {
     const h = await window.showDirectoryPicker({ mode: 'readwrite', id: 'srw-notes', startIn: 'documents' });
     idbPut('dir:notes', h);
     state.settings.storage = { mode: 'folder', folderName: h.name }; save();
-    await writeNotesToFolder(state.ui.activeDoc, false);
+    await writeNotesToFolder(state.ui.activeDoc);
     toast('Notes will auto-save to “' + h.name + '”.');
     return true;
   } catch (e) { if (e && e.name !== 'AbortError') toast('Could not open that folder: ' + (e.message || e), 'err'); return false; }
@@ -2940,14 +2940,14 @@ async function notesDirHandle(interactive) {
   } catch (e) {}
   return null;
 }
-async function writeNotesToFolder(docId, interactive) {
-  const dir = await notesDirHandle(interactive); if (!dir) return false;
+async function writeNotesToFolder(docId) {   // automatic, so it never prompts or reports
+  const dir = await notesDirHandle(false); if (!dir) return false;
   try {
     const fh = await dir.getFileHandle(notesFileName(docId), { create: true });
     const w = await fh.createWritable();
     await w.write(JSON.stringify(docNotesJSON(docId), null, 2)); await w.close();
     return true;
-  } catch (e) { if (interactive) toast('Save failed: ' + (e.message || e), 'err'); return false; }
+  } catch (e) { return false; }
 }
 async function loadNotesFromFolder(docId, interactive) {
   const dir = await notesDirHandle(interactive); if (!dir) { if (interactive) toast('Pick a notes folder first (Settings → Notes storage).', 'err'); return false; }
@@ -3003,7 +3003,7 @@ let _folderSyncT;
 function scheduleFolderSync() {
   if (storageCfg().mode !== 'folder') return;
   clearTimeout(_folderSyncT);
-  _folderSyncT = setTimeout(() => { writeNotesToFolder(state.ui.activeDoc, false); }, 1500);
+  _folderSyncT = setTimeout(() => { writeNotesToFolder(state.ui.activeDoc); }, 1500);
 }
 // One-time tip for browsers without the File System Access API (Firefox, Safari, and any other
 // non-Chromium browser): explain that a web page can't open a "Save As" dialog there, and point at
