@@ -416,6 +416,15 @@ async function checkPublishedUpdate(app) {
     dialog.showMessageBox = async options => { resolve(options.message); return { response: 1 }; };
     Menu.getApplicationMenu().getMenuItemById('check-updates').click();
   }));
+  if (message === 'Could not check for updates.') {
+    // GitHub allows 60 unsigned API requests an hour per address, and CI machines share addresses.
+    // Asking how many are left doesn't use one up. Any other failure still fails this check.
+    const { resources } = await (await fetch('https://api.github.com/rate_limit')).json();
+    if (resources.core.remaining === 0) {
+      console.log("::warning::GitHub's hourly API limit for this machine is used up, so the update check was not verified.");
+      return;
+    }
+  }
   // Until the first build from main is released the feed is empty; afterwards a newer build is offered.
   assert.match(message, /PairedX is up to date|PairedX build [0-9]+ is available|no downloadable build for this Mac yet/);
   console.log('The native update menu reached the public GitHub releases:', message);
