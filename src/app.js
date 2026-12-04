@@ -601,7 +601,7 @@ async function initPdf(bytes) {
   if (state.ui.continuous) await buildContinuous();
 }
 
-async function renderPage(n) {
+async function renderPage(n, zooming = false) {
   if (!pdfDoc) return;
   n = clamp(n, 1, numPages);
   state.ui.page = n;
@@ -609,17 +609,24 @@ async function renderPage(n) {
   const _pw = $('#pageWrap'); if (_pw) _pw.style.display = '';
   if (rendering) { renderQueued = n; return; }
   rendering = true;
+  const canvas = $('#pageCanvas'), wrap = $('#pageWrap');
+  const size = vp => {
+    canvas.style.width = vp.width + 'px'; canvas.style.height = vp.height + 'px';
+    wrap.style.width = vp.width + 'px'; wrap.style.height = vp.height + 'px';
+  };
+  // Zooming stretches the page's current picture to its new size at once; the sharp one replaces it
+  // when drawn, so the page never goes blank or jumps back to the old size in between.
+  if (zooming && viewport) size(viewport.clone({ scale: state.ui.zoom }));
   const page = await pdfDoc.getPage(n);
   viewport = page.getViewport({ scale: state.ui.zoom });
-  const canvas = $('#pageCanvas'), ctx = canvas.getContext('2d');
-  canvas.width = Math.floor(viewport.width * outputScale);
-  canvas.height = Math.floor(viewport.height * outputScale);
-  canvas.style.width = viewport.width + 'px';
-  canvas.style.height = viewport.height + 'px';
-  const wrap = $('#pageWrap');
-  wrap.style.width = viewport.width + 'px'; wrap.style.height = viewport.height + 'px';
-  await page.render({ canvasContext: ctx, viewport,
+  const drawn = document.createElement('canvas');
+  drawn.width = Math.floor(viewport.width * outputScale);
+  drawn.height = Math.floor(viewport.height * outputScale);
+  await page.render({ canvasContext: drawn.getContext('2d'), viewport,
     transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null }).promise;
+  canvas.width = drawn.width; canvas.height = drawn.height;
+  canvas.getContext('2d').drawImage(drawn, 0, 0);
+  size(viewport);
 
   // text layer
   const tl = $('#textLayer'); tl.innerHTML = ''; tl.style.width = viewport.width + 'px'; tl.style.height = viewport.height + 'px';
@@ -655,11 +662,14 @@ async function paintContinuousPage(n, pg) {
   try {
     const page = await source.getPage(n);
     const vp = page.getViewport({ scale: state.ui.zoom });
-    const canvas = pg.querySelector('canvas'), ctx = canvas.getContext('2d');
+    // Drawn off-screen and swapped in when complete, so the page's previous picture stays until then.
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
     canvas.width = Math.floor(vp.width * outputScale); canvas.height = Math.floor(vp.height * outputScale);
     canvas.style.width = vp.width + 'px'; canvas.style.height = vp.height + 'px';
     pg.style.width = vp.width + 'px'; pg.style.height = vp.height + 'px'; pg.style.minHeight = '';
     await page.render({ canvasContext: ctx, viewport: vp, transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null }).promise;
+    pg.querySelector('canvas').replaceWith(canvas);
+    pg._picture = { doc: source, vp };
     const tl = pg.querySelector('.textLayer'); tl.innerHTML = ''; tl.style.width = vp.width + 'px'; tl.style.height = vp.height + 'px'; tl.style.setProperty('--scale-factor', state.ui.zoom);
     const tc = await page.getTextContent();
     await pdfjsLib.renderTextLayer({ textContent: tc, container: tl, viewport: vp, textDivs: [] }).promise;
@@ -675,20 +685,33 @@ async function buildContinuous() {
   if (!pdfDoc) return;
   const _pw = $('#pageWrap'); if (_pw) _pw.style.display = 'none';
   const _fb = $('#readerFallback'); if (_fb) _fb.remove();
-  const host = contHost(true); host.innerHTML = ''; if (_contIO) { _contIO.disconnect(); _contIO = null; }
+  const host = contHost(true);
+  // After a zoom, each page keeps the picture it has, stretched to its new size, until the sharp one is
+  // drawn: no page goes blank in between.
+  const pictures = new Map($$('.pg', host).filter(pg => pg._picture?.doc === pdfDoc).map(pg => [pg.dataset.page, pg]));
+  host.innerHTML = ''; if (_contIO) { _contIO.disconnect(); _contIO = null; }
   const estimate = viewport?.clone({ scale: state.ui.zoom });
   for (let n = 1; n <= numPages; n++) {
     const pg = el(`<div class="pg" data-page="${n}"><canvas></canvas><div class="textLayer"></div><div class="overlay"></div><div class="overlay pins"></div></div>`);
-    pg.style.minHeight = (estimate?.height || 900) + 'px';
-    if (estimate) pg.style.width = estimate.width + 'px';
+    const old = pictures.get(String(n));
+    if (old) {
+      const vp = old._picture.vp.clone({ scale: state.ui.zoom }), picture = old.querySelector('canvas');
+      picture.style.width = vp.width + 'px'; picture.style.height = vp.height + 'px';
+      pg.querySelector('canvas').replaceWith(picture);
+      pg.style.width = vp.width + 'px'; pg.style.minHeight = vp.height + 'px';
+      pg._picture = { doc: pdfDoc, vp };
+    } else {
+      pg.style.minHeight = (estimate?.height || 900) + 'px';
+      if (estimate) pg.style.width = estimate.width + 'px';
+    }
     host.appendChild(pg);
   }
   _contIO = new IntersectionObserver(ents => ents.forEach(e => { if (e.isIntersecting && !e.target._rendered) renderInto(+e.target.dataset.page, e.target); }),
     { root: $('#rdScroll'), rootMargin: '1000px 0px' });
   $$('#contPages .pg').forEach(pg => _contIO.observe(pg));
   const first = clamp(state.ui.page, 1, numPages);
+  scrollToPage(first, false);   // before drawing, so the view is in place from the first frame
   await renderInto(first, $(`#contPages .pg[data-page="${first}"]`));
-  scrollToPage(first, false);
 }
 function teardownContinuous() {
   if (_contIO) { _contIO.disconnect(); _contIO = null; }
@@ -1393,8 +1416,8 @@ function previewZoom(k, moved = k) {
 }
 async function endZoom(fitOnZoomOut) {
   const p = pinch; if (!p) return; pinch = null;
-  p.layer.style.transform = ''; p.layer.style.transformOrigin = ''; p.layer.style.willChange = '';
-  if (Math.abs(p.moved - 1) < 0.06) return;   // a nudge while scrolling, not a zoom
+  const unscale = () => { p.layer.style.transform = ''; p.layer.style.transformOrigin = ''; p.layer.style.willChange = ''; };
+  if (Math.abs(p.moved - 1) < 0.06) return unscale();   // a nudge while scrolling, not a zoom
   zoomBusy = true;
   try {
     let z = p.z0 * p.k;
@@ -1405,17 +1428,25 @@ async function endZoom(fitOnZoomOut) {
       const fit = await fitZoom(p.page);
       if (fit && fit <= p.z0 && z <= fit * 1.06) z = fit;
     }
-    if (Math.abs(z - state.ui.zoom) < 0.005) return;
+    if (Math.abs(z - state.ui.zoom) < 0.005) return unscale();
     state.ui.page = p.page; state.ui.zoom = z;
-    await updateZoom();
-    // hold the zoomed-on spot under the fingers or pointer across the re-render
-    const rd = $('#rdScroll');
-    const el2 = state.ui.continuous ? $(`#contPages .pg[data-page="${p.page}"]`) : $('#pageWrap');
-    if (el2) {
+    // Hold the zoomed-on spot under the fingers or pointer.
+    const hold = () => {
+      const rd = $('#rdScroll');
+      const el2 = state.ui.continuous ? $(`#contPages .pg[data-page="${p.page}"]`) : $('#pageWrap');
+      if (!el2) return;
       const b = el2.getBoundingClientRect();
       rd.scrollLeft += (b.left + p.fx * z) - p.cx;
       rd.scrollTop += (b.top + p.fy * z) - p.cy;
-    }
+    };
+    // The preview gives way to the pages laid out at the new size, scrolled into place, before the
+    // browser paints again, so the view never jumps. The pages keep their stretched pictures until the
+    // sharp ones are drawn.
+    unscale();
+    const drawn = updateZoom();
+    hold();
+    await drawn;
+    hold();
     drawHighlights(); drawPins(); drawConnector();
   } finally { zoomBusy = false; }
 }
@@ -3803,7 +3834,7 @@ function wire() {
   window.addEventListener('resize', () => requestAnimationFrame(drawConnector));
   initCaptureMask(); initPinch(); initKeyboardInset();
 }
-function updateZoom() { $('#zoomVal').textContent = Math.round(state.ui.zoom * 100) + '%'; save(); return state.ui.continuous ? buildContinuous() : renderPage(state.ui.page); }
+function updateZoom() { $('#zoomVal').textContent = Math.round(state.ui.zoom * 100) + '%'; save(); return state.ui.continuous ? buildContinuous() : renderPage(state.ui.page, true); }
 function showReaderFallback(msg) {
   // Keep #pageWrap (and its #overlay/#pins nodes) intact — just hide it and show a
   // sibling message. Destroying #pageWrap here previously nulled #overlay/#pins and
