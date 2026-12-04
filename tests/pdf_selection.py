@@ -111,6 +111,14 @@ def selected(page):
     return " ".join(page.evaluate("() => getSelection().toString()").split())
 
 
+def expect_selection(page, text):
+    # WebKit can recalculate its native range after the mouse stops; a busy CI Mac may take a while.
+    try:
+        page.wait_for_function("text => getSelection().toString().split(/\\s+/).join(' ').trim() === text", arg=text, timeout=3000)
+    except Exception:
+        raise AssertionError(selected(page)) from None
+
+
 def focus(page):
     return page.evaluate("() => [getSelection().focusNode?.textContent, getSelection().focusOffset]")
 
@@ -129,11 +137,7 @@ def check_mouse(page, url):
     assert selected(page) == "June 2022.", selected(page)
     move(page, right + 24, bottom + 1)
     assert focus(page) == ["June 2022.", 10], focus(page)
-    # WebKit can recalculate its native range after the mouse stops; a busy CI Mac may take a while.
-    try:
-        page.wait_for_function("() => getSelection().toString().split(/\\s+/).join(' ').trim() === 'June 2022.'", timeout=3000)
-    except Exception:
-        raise AssertionError(selected(page)) from None
+    expect_selection(page, "June 2022.")
     move(page, bullet - 8, bullet_y)
     assert focus(page) == ["•", 0], focus(page)
     move(page, heading - 8, heading_y)
@@ -157,8 +161,8 @@ def check_mouse(page, url):
     move(page, january + 25, january_y)
     page.wait_for_timeout(450)  # Hold through the reader's selectionchange debounce.
     expect_notes(page, 1)
+    expect_selection(page, "Annual meeting, January 2017.")
     quote = selected(page)
-    assert quote == "Annual meeting, January 2017.", quote
     page.mouse.up()
     expect(cards).to_have_count(2)
     notice = page.locator("#toasts .toast").filter(has_text="Highlighted").last
