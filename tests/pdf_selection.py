@@ -266,9 +266,10 @@ SAFARI_PINCH = """([x, y, scale]) => {
 }"""
 
 
-# Two fingers on a touch screen, moving from one gap to another. Only where the browser can make touches.
+# Two fingers on a touch screen, moving from one gap to another. Only where the browser can make touches:
+# WebKit on a Mac has Touch but refuses to construct one.
 TOUCH_PINCH = """([x, y, from, to]) => {
-  if (typeof Touch !== 'function') return false;
+  try { new Touch({ identifier: 0, target: document.body }); } catch (e) { return false; }
   const target = document.elementFromPoint(x, y);
   const fingers = gap => [1, 2].map(id => new Touch({ identifier: id, target, clientX: x + (id === 1 ? -gap : gap) / 2, clientY: y }));
   const fire = (type, touches) => target.dispatchEvent(new TouchEvent(type, { touches, changedTouches: touches, bubbles: true, cancelable: true }));
