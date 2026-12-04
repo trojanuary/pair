@@ -336,7 +336,7 @@
   1. Export again and note where the dialog starts.
   2. Reload `/app.html` and export a third time.
   3. Check the site's permissions (icon left of the URL → Site settings) for any persistent "File editing" grant.
-- **Expect:** The dialog re-opens in `~/Desktop/qa` (the `id: 'srw-save'` convenience), but **every** export shows a fresh dialog — no file is ever written without one, and no "allow on every visit" permission prompt appears. The same `id` is shared with **Save notes**, so saving notes into a folder also moves the share dialog's starting point.
+- **Expect:** The dialog re-opens in `~/Desktop/qa` (the `id: 'srw-save'` convenience), but **every** export shows a fresh dialog — no file is ever written without one, and no "allow on every visit" permission prompt appears. The same `id` is shared with **Save PDF with notes**, so saving a PDF into a folder also moves the share dialog's starting point.
 - **Watch:** Caching the `FileSystemFileHandle` would silently overwrite the previous share on the next click and trigger a cross-visit permission prompt. The code comment at `src/app.js:2498-2502` says this is deliberate.
 
 ### SHARE-029 - A successful save reports the real name and the size
@@ -447,7 +447,7 @@
   2. Export again.
   3. Check `localStorage.getItem('srw_saveas_tip')`.
   4. Reload the page and export a third time.
-- **Expect:** The tip appears exactly once, ever. `srw_saveas_tip` is `"1"`. Steps 2 and 4 download silently with only the `"Exported …"` toast. The same flag is shared with the **Save notes** button — whichever fires first consumes the one showing.
+- **Expect:** The tip appears exactly once, ever. `srw_saveas_tip` is `"1"`. Steps 2 and 4 download silently with only the `"Exported …"` toast. The same flag is shared with the **Save PDF with notes** button — whichever fires first consumes the one showing.
 - **Watch:** Private-browsing Safari throws on `localStorage.getItem`; the `catch (e) { return; }` means the tip is then **never** shown. Confirm the export still works in a private window.
 
 ### SHARE-040 - The tip never appears inside a shared read-only file
@@ -677,14 +677,14 @@
 - **Expect:** No `"Ask about this document…"` textarea and no send button. The notes list runs to the bottom of the panel.
 - **Watch:** `wire()` does `classList.remove('hidden')` on `#composer` and `applyReadOnly()` then sets `style.display='none'` — the *order* in `boot()` (`wire()` at line 3320, `applyReadOnly()` at 3321) is what makes this work. Reordering them re-exposes the composer.
 
-### SHARE-063 - Save, Import and Delete-all are hidden
+### SHARE-063 - Delete-all is hidden
 **P0** * Functional * `src/app.js:3296-3298 applyReadOnly()`, `src/app.js:2628-2632 injectNotesButtons()`
 
 - **Pre:** As above.
 - **Steps:**
   1. Inspect the notes-panel header row, left to right.
-- **Expect:** `#btnSaveNotes` (save icon), `#btnImportNotes` (import icon) and `#btnClearNotes` (trash icon) are all hidden. What remains visible in that row is the **PDF export** button, the filter funnel, the notes-search icon, and the collapse chevron.
-- **Watch:** A recipient must never be able to trigger a Save As dialog or a "Delete all notes" confirm from a file someone sent them.
+- **Expect:** `#btnClearNotes` (trash icon) is hidden. What remains visible in that row is the **PDF export** button, the filter funnel, the notes-search icon, and the collapse chevron.
+- **Watch:** A recipient must never be able to trigger a "Delete all notes" confirm from a file someone sent them.
 
 ### SHARE-064 - The Share button is hidden inside a shared file
 **P1** * Functional * `src/app.js:3297 applyReadOnly()`
@@ -1019,7 +1019,7 @@
 - **Pre:** `paper-a.annotated.html`, a different `paper-b.pdf`, and `paper-b.notes.json`.
 - **Steps:**
   1. Drop all three onto the reader at once.
-- **Expect:** The `.html` is imported first (shared paper), then `paper-b.pdf` opens, then the notes JSON attaches to `paper-b.pdf` by SHA-256 with `"N notes attached to “paper-b.pdf”."`. Because notes were supplied, the "pick a notes file" fallback offer does **not** appear.
+- **Expect:** The `.html` is imported first (shared paper), then `paper-b.pdf` opens, then the notes JSON attaches to `paper-b.pdf` by SHA-256 with `"N notes attached to “paper-b.pdf”."`.
 - **Watch:** The `isJson` / `isPdf` / `isHtml` classification is extension-and-MIME based; a `.notes.json` also matching `isHtml` (it does not) or a `.html` counted as notes would misroute the whole gesture.
 
 ### SHARE-097 - Imported notes are sanitised before they render
@@ -1477,9 +1477,9 @@ The website saves the PDF with its notes inside, in the format PairedX for Mac u
 
 ## Deliberately not covered here
 
-- **The Save-notes button, `.notes.json` export/import, folder sync and the storage meter** - covered in `10-storage-and-persistence.md` (`saveNotesNow()`, `downloadNotesJSON()`, `importNotesJSON()`, `chooseNotesFolder()`, `writeNotesToFolder()`). This document exercises `saveAsFile()` and `maybeShowSaveAsTip()` only through the **Share as HTML** path; the notes path has its own checks there.
+- **`.notes.json` import, folder sync and the storage meter** - covered in `10-storage-and-persistence.md` (`attachNotesFile()`, `chooseNotesFolder()`, `writeNotesToFolder()`). This document exercises `saveAsFile()` and `maybeShowSaveAsTip()` through the **Share as HTML** path and **Save PDF with notes** (section 11); `10` checks the tip through Save PDF with notes.
 - **Full import-sanitisation matrix** (malicious ids, `javascript:` and SVG image URLs, oversized fields, DoS caps, key-exfiltration attempts) - covered in `13-security-and-privacy.md`. SHARE-097 only proves the bundle path reaches the same sanitiser.
-- **SHA-256 content addressing, duplicate detection and the notes-discovery banners in general** - covered in `04-document-lifecycle.md` and `10-storage-and-persistence.md`. SHARE-087/088/101 cover only the bundle-specific consequences.
+- **SHA-256 content addressing, duplicate detection and the folder notes-discovery prompt in general** - covered in `04-document-lifecycle.md` and `10-storage-and-persistence.md`. SHARE-087/088/101 cover only the bundle-specific consequences.
 - **Note card rendering, threads, filters, sort and the notes search** - covered in `07-notes-panel.md`. SHARE-071 only confirms they still work inside the read-only viewer.
 - **AI answers, the intent router, generated visuals and MathJax rendering in general** - covered in `08-ai-and-agent.md`. This document covers only how those artefacts survive export, import and printing.
 - **OCR detection and running** - covered in `09-ocr.md`. SHARE-078 covers only its surprising presence inside a read-only shared file.

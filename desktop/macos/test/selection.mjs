@@ -93,8 +93,8 @@ export async function checkTextDragging(app, page, fixture, openFile) {
     const b = el.getBoundingClientRect();
     return !document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('#toasts');
   }), 'A status notification intercepted the next drag');
-  await page.locator('#btnSaveNotes').click();
-  await page.locator('#btnSaveNotes.saved').waitFor();
+  await page.locator('#btnSavePdf').dispatchEvent('click');
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved Selection proof.pdf' }).waitFor();
   const saved = await documents.readDocument(await fs.readFile(file));
   assert.deepEqual(saved.annotations.map(a => a.selected_text.replace(/\s+/g, ' ').trim()).sort(),
     ['Annual meeting, January 2017.', reverseQuote].sort());

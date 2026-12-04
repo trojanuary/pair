@@ -286,7 +286,8 @@ def upgrade_old_library(browser, url, base, pdf, documentId):
 
 
 # Every note in the saved library: its document, local ID, own ID (as files carry it) and message texts.
-LIBRARY = """() => JSON.parse(localStorage.getItem('srw_state_v1')).annotations
+# None are saved yet until the app's first save, a quarter second after a fresh page's first change.
+LIBRARY = """() => (JSON.parse(localStorage.getItem('srw_state_v1')) || { annotations: [] }).annotations
   .map(a => ({ doc: a.doc, id: a.id, own: a.pid || a.id, texts: (a.messages || []).map(m => m.text) }))"""
 
 

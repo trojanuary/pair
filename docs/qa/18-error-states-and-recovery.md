@@ -7,7 +7,7 @@
 | **ID prefix** | ERR |
 | **Scope** | The `toast(msg,'err')` surface and every one of its ~35 call sites, `errHint()`, `showReaderFallback()`, `showEmptyReader()`, `confirmDialog()` dismissal, every `try/catch` in the file-open / import / export / storage / AI / OCR paths, the three-tier PDF.js worker fallback and the 7s boot race, File System Access permission denial and revocation, on-demand CDN loads (Tesseract, MathJax), and the error bodies returned by `api/ai.js` + `api/ai-image.js`. |
 | **Primary code** | `src/app.js:29 toast()`, `src/app.js:1594 errHint()`, `src/app.js:3180 showReaderFallback()`, `src/app.js:3197 showEmptyReader()`, `src/app.js:2176 confirmDialog()`, `src/app.js:151 save()`, `src/app.js:410 setupWorker()`, `src/app.js:3303 boot()`, `api/ai.js`, `api/ai-image.js`, `src/styles.css:355-360,453-455,657-670` |
-| **Checks** | 110 |
+| **Checks** | 107 |
 
 ## Contents
 - [1. Fixtures and failure injection](#1-fixtures-and-failure-injection) - 4 checks
@@ -15,9 +15,9 @@
 - [3. Boot, the PDF.js worker and the engine fallback](#3-boot-the-pdfjs-worker-and-the-engine-fallback) - 9 checks
 - [4. Opening documents and files](#4-opening-documents-and-files) - 12 checks
 - [5. Browser storage failures](#5-browser-storage-failures) - 7 checks
-- [6. File System Access: folder sync and permissions](#6-file-system-access-folder-sync-and-permissions) - 9 checks
+- [6. File System Access: folder sync and permissions](#6-file-system-access-folder-sync-and-permissions) - 8 checks
 - [7. Save As, download and self-contained export](#7-save-as-download-and-self-contained-export) - 9 checks
-- [8. Notes and prompt import failures](#8-notes-and-prompt-import-failures) - 6 checks
+- [8. Notes and prompt import failures](#8-notes-and-prompt-import-failures) - 4 checks
 - [9. AI failures in the browser](#9-ai-failures-in-the-browser) - 15 checks
 - [10. AI proxy error responses](#10-ai-proxy-error-responses) - 13 checks
 - [11. OCR and CDN-dependent features](#11-ocr-and-cdn-dependent-features) - 8 checks
@@ -102,7 +102,7 @@ These four are setup. Everything after them assumes you have them ready. Do not 
 
 - **Pre:** A document with at least one note.
 - **Steps:**
-  1. Press the **Save notes** button in the notes header and complete the save → a success toast.
+  1. Click **Save PDF with notes** in the sidebar and complete the save → a success toast.
   2. Immediately drag `wrongshape.notes.json` onto the reader → an error toast.
 - **Expect:** Success is near-black `#0B0F19`; error is dark red `#7F1D1D`. Both white text, same radius, same position. A tester must be able to tell them apart without reading the words.
 - **Watch:** `toast(msg)` called with no second argument for something that *is* a failure — e.g. `src/app.js:2755` passes `'err'` only when `n` is 0, and `src/app.js:2636` (`"No notes to delete for this document."`) is deliberately **not** an error. Confirm those two read correctly: "no prompts matched" is red, "no notes to delete" is not.
@@ -140,7 +140,7 @@ These four are setup. Everything after them assumes you have them ready. Do not 
 
 - **Pre:** Viewport 390×844 (or a real iPhone). At this width `.tools` floats at the bottom of the reader (`src/styles.css:576-582`).
 - **Steps:**
-  1. Trigger any error toast (drag `wrongshape.notes.json` in, or tap **Save notes** with the picker cancelled).
+  1. Trigger any error toast (drag `wrongshape.notes.json` in).
   2. While the toast is visible, tap each of the four tool buttons.
 - **Expect:** The toast sits **above** the tools bar — its bottom edge is 84px + the safe-area inset. All four tools remain tappable while the toast is up.
 - **Watch:** Testing this in a desktop responsive emulator understates it: `env(safe-area-inset-bottom)` is 0 there and 34px on a notched iPhone. Check on real hardware. The failure looks like "the highlight tool doesn't respond after an error".
@@ -378,9 +378,9 @@ These four are setup. Everything after them assumes you have them ready. Do not 
 - **Pre:** Immediately after ERR-032, storage still full.
 - **Steps:**
   1. Create two more notes and ask the AI a question on one.
-  2. Press **Save notes** in the notes header and complete the Save As dialog.
-  3. Open the written `.json` in a text editor.
-- **Expect:** Everything works in-memory: the notes render, the AI answers, the connector draws. The exported JSON contains **all** notes including the ones created after the quota error — `docNotesJSON()` reads `state`, not localStorage. Only persistence across reload is lost.
+  2. Click **Save PDF with notes** in the sidebar and complete the save.
+  3. Open the saved PDF with **Open PDF or bundle** in a different browser profile and count its notes.
+- **Expect:** Everything works in-memory: the notes render, the AI answers, the connector draws. The saved PDF carries **all** notes including the ones created after the quota error — `notesJSONForExport()` reads `state`, not localStorage. Only persistence across reload is lost.
 - **Watch:** Reload now and confirm the post-quota notes are gone. That is expected and is exactly why the toast says "export your notes to keep them". What must **not** happen is a partially-written `srw_state_v1` that fails `JSON.parse` on the next boot — `loadState()` (`src/app.js:74`) swallows that and returns `null`, silently resetting the user to a default state. Check `localStorage.getItem('srw_state_v1')` still parses.
 
 ### ERR-034 - An opaque origin denies storage silently and by design
@@ -443,7 +443,7 @@ These four are setup. Everything after them assumes you have them ready. Do not 
 - **Pre:** Firefox or Safari desktop.
 - **Steps:**
   1. Settings → **Storage** tab → **Choose folder…**.
-- **Expect:** Error toast `Folder sync needs Chrome or Edge. Use Export / Import notes instead.` The Settings modal stays open. **Export notes (JSON)** and **Import notes (JSON)** immediately below must both work.
+- **Expect:** Error toast `Folder sync needs Chrome or Edge. Use Save PDF with notes instead.` The Settings modal stays open. The alternative it names, **Save PDF with notes** in the sidebar, must work.
 - **Watch:** The message names the working alternative — a bare "not supported" is a fail. Also confirm the check is feature detection (`'showDirectoryPicker' in window`, `src/app.js:2264`) and not user-agent sniffing: a future Firefox that ships the API must get the picker without a code change.
 
 ### ERR-040 - Cancelling the directory picker changes nothing and says nothing
@@ -476,25 +476,15 @@ These four are setup. Everything after them assumes you have them ready. Do not 
 - **Expect (as coded):** `scheduleFolderSync()` calls `writeNotesToFolder(docId, false)` → `notesDirHandle(false)` → `queryPermission` returns `'prompt'` → returns `null` → `writeNotesToFolder` returns `false` **without any toast** (the `interactive` guard at `src/app.js:2359` suppresses it). The file on disk is now stale. Settings → Storage still displays `Notes sync to 📁 <folder>`.
 - **Watch:** This is the most dangerous silent failure in the product: the UI actively claims notes are syncing while they are not. Confirm it, file it as S2, and verify the notes are at least still safe in `localStorage`.
 
-### ERR-043 - The Save button re-prompts, then degrades to Save As
-**P0** * Functional * `src/app.js:2607 saveNotesNow()` / `src/app.js:2348 notesDirHandle()` * Chromium only
-
-- **Pre:** Continuing from ERR-042, permission still revoked.
-- **Steps:**
-  1. Click the **Save notes** button in the notes header (this click is a user gesture, so `requestPermission` may run).
-  2. If a permission prompt appears, press **Block**.
-- **Expect:** `writeNotesToFolder(docId, true)` → `requestPermission` → denied → `null` → returns `false` → `saveNotesNow` falls through to `saveAsFile()` and the OS **Save As** dialog opens instead. Completing it toasts `Saved <name>.notes.json.` and flashes the button. **No** error toast is shown for the denial itself.
-- **Watch:** The silent switch from "syncs to my folder" to "asks me where to save" is the only signal the user gets that their grant is gone. Verify the fallback actually fires — a regression where `saveNotesNow` returns after the failed folder write would make **Save** do nothing at all, which is S2.
-
-### ERR-044 - A deleted sync folder reports the write failure
+### ERR-044 - A deleted sync folder fails silently
 **P1** * Edge * `src/app.js:2359 writeNotesToFolder()` * Chromium only
 
 - **Pre:** Chrome. Folder sync working. Grant still valid.
 - **Steps:**
   1. In Finder/Explorer, **delete** the synced folder (or move it to the Trash).
-  2. Back in the app, click **Save notes**.
-- **Expect:** `dir.getFileHandle(..., {create:true})` throws `NotFoundError`; because this call is interactive, the toast reads `Save failed: <browser message>` (e.g. `Save failed: A requested file or directory could not be found at the time an operation was processed.`).
-- **Watch:** Two follow-ups. (a) Does the app then fall through to Save As? Reading `saveNotesNow` at `src/app.js:2608`, `writeNotesToFolder` returned `false`, so **yes** — expect the Save As dialog immediately after the error toast. (b) Background sync keeps retrying every 1.5s after each edit and keeps failing silently (non-interactive), so the folder-mode setting is now permanently broken with no prompt to re-pick. File that.
+  2. Back in the app, edit a note and wait 5 seconds.
+- **Expect (as coded):** The background write fails (`dir.getFileHandle(..., {create:true})` throws `NotFoundError`) and, because it is non-interactive, shows **no** toast. Settings → Storage still displays `Notes sync to 📁 <folder>`.
+- **Watch:** Background sync keeps retrying after each edit and keeps failing silently, so the folder-mode setting is now permanently broken with no prompt to re-pick. File that (same class as ERR-042). Recovery is Settings → Storage → **Change folder**.
 
 ### ERR-045 - Loading from a folder with no folder set
 **P1** * Copy * `src/app.js:2362 loadNotesFromFolder()` * Chromium only
@@ -531,23 +521,23 @@ These four are setup. Everything after them assumes you have them ready. Do not 
 ## 7. Save As, download and self-contained export
 
 ### ERR-048 - Cancelling Save As writes nothing and says nothing
-**P0** * Functional * `src/app.js:2512 saveAsFile()` / `src/app.js:2615 saveNotesNow()` * Chromium only
+**P0** * Functional * `src/app.js:2512 saveAsFile()` / `savePdfWithNotes()` * Chromium only
 
-- **Pre:** Chrome. Storage mode `browser`. A document with notes.
+- **Pre:** Chrome. A document with notes.
 - **Steps:**
-  1. Click **Save notes** → the OS Save dialog opens → press **Cancel**.
+  1. Click **Save PDF with notes** → the OS Save dialog opens → press **Cancel**.
   2. Check the Downloads folder and the default save location.
   3. Repeat with **Share as HTML** → Cancel.
-- **Expect:** `e.name === 'AbortError'` → `{status:'cancelled'}` → both callers `return` immediately (`src/app.js:2615`, `src/app.js:2594`). **No** file is written, **no** download starts, **no** toast appears, and the **Save notes** button does **not** flash its saved state.
-- **Watch:** The historic bug is a cancelled dialog silently falling through to `downloadNotesJSON()`, dumping an unwanted file into Downloads. Check the Downloads folder, not just the toast. A `Downloaded <name>.notes.json` toast after a cancel is an immediate fail.
+- **Expect:** `e.name === 'AbortError'` → `{status:'cancelled'}` → both callers `return` immediately (`savePdfWithNotes()`, `src/app.js:2594`). **No** file is written, **no** download starts, and **no** toast appears.
+- **Watch:** The historic bug is a cancelled dialog silently falling through to the download branch, dumping an unwanted file into Downloads. Check the Downloads folder, not just the toast. A `Downloaded <name>.pdf …` toast after a cancel is an immediate fail.
 
 ### ERR-049 - A failed write falls back to a download and says so
 **P1** * Functional * `src/app.js:2519-2521 saveAsFile()` * Chromium only
 
 - **Pre:** Chrome on macOS/Linux. A directory you can open in the picker but cannot write to (e.g. `sudo mkdir /tmp/ro && sudo chmod 500 /tmp/ro`).
 - **Steps:**
-  1. Click **Save notes** → navigate into `/tmp/ro` → confirm the save.
-- **Expect:** `createWritable()` throws; the toast reads `Couldn’t write there: <browser message> — downloading a copy instead.` (curly apostrophe in `Couldn’t`, em dash before "downloading") and then `downloadNotesJSON()` runs, producing a second toast `Downloaded <name>.notes.json` and a real file in Downloads.
+  1. Click **Save PDF with notes** → navigate into `/tmp/ro` → confirm the save.
+- **Expect:** `createWritable()` throws; the toast reads `Couldn’t write there: <browser message> — downloading a copy instead.` (curly apostrophe in `Couldn’t`, em dash before "downloading") and then `savePdfWithNotes()` downloads the PDF, producing a second toast `Downloaded <name>.pdf with N notes inside.` and a real file in Downloads.
 - **Watch:** The promise made in the message must be kept — verify the file actually lands in Downloads. A message that says "downloading a copy instead" with no download is worse than no message.
 
 ### ERR-050 - Firefox/Safari get the one-time save tip and a plain download
@@ -555,8 +545,8 @@ These four are setup. Everything after them assumes you have them ready. Do not 
 
 - **Pre:** Firefox (or Safari). Clear `srw_saveas_tip` first: `localStorage.removeItem('srw_saveas_tip')`, then reload.
 - **Steps:**
-  1. Click **Save notes**.
-- **Expect:** A modal titled `Choose where your files save` with the line `In Firefox, turn on one setting to pick where each download goes — and overwrite instead of piling up “(1)” copies.` (browser name bolded and correct). Numbered steps: Firefox → `Open Settings → General`, `Scroll to Files and Applications`, then `Turn on:` with a toggle-style box reading `Always ask you where to save files`. Safari → `Open Settings → General`, `Find File download location`, box reading `Ask for each download` with a `✓`. Dismiss with **Got it** → the file downloads normally and toasts `Downloaded <name>.notes.json`.
+  1. Click **Save PDF with notes**.
+- **Expect:** A modal titled `Choose where your files save` with the line `In Firefox, turn on one setting to pick where each download goes — and overwrite instead of piling up “(1)” copies.` (browser name bolded and correct). Numbered steps: Firefox → `Open Settings → General`, `Scroll to Files and Applications`, then `Turn on:` with a toggle-style box reading `Always ask you where to save files`. Safari → `Open Settings → General`, `Find File download location`, box reading `Ask for each download` with a `✓`. Dismiss with **Got it** → the file downloads normally and toasts `Downloaded <name>.pdf with N notes inside.`
 - **Watch:** The browser detection at `src/app.js:2464-2466` excludes `crios`, `edgios`, `android` and `opr/` from the Safari branch. Test Chrome-on-iOS: it must fall into the generic `your browser` branch with `Open your browser’s download settings`, not claim to be Safari.
 
 ### ERR-051 - The save tip appears exactly once per device
@@ -564,19 +554,19 @@ These four are setup. Everything after them assumes you have them ready. Do not 
 
 - **Pre:** Immediately after ERR-050.
 - **Steps:**
-  1. Click **Save notes** again.
-  2. Reload and click **Save notes** a third time.
-  3. Run `localStorage.removeItem('srw_saveas_tip')`, reload, click **Save notes**.
+  1. Click **Save PDF with notes** again.
+  2. Reload and click **Save PDF with notes** a third time.
+  3. Run `localStorage.removeItem('srw_saveas_tip')`, reload, click **Save PDF with notes**.
 - **Expect:** Steps 1 and 2 → no modal, straight to the download. Step 3 → the modal returns. The key is written at `src/app.js:2495` *after* the modal is built, so a user who force-closes the tab mid-modal still gets it marked as shown.
 - **Watch:** If `localStorage` itself is unavailable, `src/app.js:2462` `return`s early and the tip is **never** shown — verify that in a private window rather than getting the modal on every single save, which would be maddening.
 
 ### ERR-052 - A download that fails reports it
-**P2** * Edge * `src/app.js:2531 downloadNotesJSON()`
+**P2** * Edge * `savePdfWithNotes()` * Firefox/Safari only
 
-- **Pre:** Any browser. Force the failure in the console before clicking: `URL.createObjectURL = () => { throw new Error('blocked by QA'); }`.
+- **Pre:** Firefox or Safari (the download path), tip already shown. Force the failure in the console before clicking: `URL.createObjectURL = () => { throw new Error('blocked by QA'); }`.
 - **Steps:**
-  1. Settings → Storage → **Export notes (JSON)**.
-- **Expect:** `Could not export: blocked by QA` as an error toast. The app stays usable; restore with a reload.
+  1. Click **Save PDF with notes**.
+- **Expect:** `Could not save the PDF: blocked by QA` as an error toast. The app stays usable; restore with a reload.
 - **Watch:** Confirm no partially-created `<a>` element is left in the DOM (`document.querySelectorAll('a[download]').length` must be 0 afterwards).
 
 ### ERR-053 - Exporting a shared HTML for a document whose bytes are gone
@@ -622,44 +612,23 @@ These four are setup. Everything after them assumes you have them ready. Do not 
 ## 8. Notes and prompt import failures
 
 ### ERR-057 - Import notes: malformed JSON
-**P0** * Functional * `src/app.js:2535 importNotesJSON()`
+**P0** * Functional * `src/app.js:269 openFiles()`
 
 - **Pre:** `truncated.notes.json` from ERR-001. A document open with existing notes.
 - **Steps:**
-  1. Notes header → the import icon (title `Import notes from a JSON file`) → pick `truncated.notes.json`.
+  1. **Open PDF or bundle** → pick `truncated.notes.json`.
   2. Count the notes in the panel footer before and after.
-- **Expect:** `Could not read that JSON: <parser message>` (e.g. `Could not read that JSON: Unexpected end of JSON input`). The existing note count is **unchanged** — this path calls `applyNotesJSON` without `merge`, which would otherwise **replace** all notes for the document.
-- **Watch:** The replace semantics make this the highest-stakes error path in the app. Verify the count is byte-identical before and after. If a partially-parsed object ever reaches `applyNotesJSON` here, the user loses every note for that document — S1.
+- **Expect:** `Could not read truncated.notes.json — not valid JSON.` The existing note count is **unchanged**.
+- **Watch:** The parse fails before any document is touched. Verify the count is identical before and after — a partially-parsed object must never reach `applyNotesJSON`.
 
 ### ERR-058 - Import notes: valid JSON with no annotations array
-**P0** * Functional * `src/app.js:2317 applyNotesJSON()`
+**P0** * Functional * `src/app.js:311 attachNotesFile()`
 
 - **Pre:** `wrongshape.notes.json`. A document with at least 3 notes.
 - **Steps:**
-  1. Notes header → import icon → pick `wrongshape.notes.json`.
-- **Expect:** `That file has no notes to import.` (error toast), `return 0`, and — critically — the guard runs **before** `state.annotations` is reassigned, so the existing 3 notes survive.
-- **Watch:** Repeat with a file whose `annotations` is `[]` (an empty array). That passes the guard, so `applyNotesJSON` **replaces** the document's notes with nothing and toasts `0 notes imported.` Confirm that behaviour and decide whether a zero-count replace deserves a confirm dialog. File as P1 if a user can wipe their notes with an accidental empty export.
-
-### ERR-059 - Attaching notes saved for a different PDF asks first
-**P0** * Functional * `src/app.js:2443 openNotesFileFor()`
-
-- **Pre:** Two different PDFs, `A.pdf` and `B.pdf`, both opened once so both have a `sha`. Export notes for `A.pdf`.
-- **Steps:**
-  1. Open `B.pdf` fresh so the notes banner appears: `Have notes for B.pdf? Open its .notes.json to load them.`
-  2. Click **Open notes file…** and pick `A.notes.json`.
-  3. In the confirm dialog, press **Cancel**.
-  4. Repeat and press **Attach**.
-- **Expect:** Step 3 → the dialog reads `“A.notes.json” was saved for a different PDF. Attach it to “B.pdf” anyway?` with buttons **Cancel** and **Attach**. Cancel → nothing imported, no toast. Step 4 → `N notes loaded.` and the notes attach to `B.pdf`.
-- **Watch:** The mismatch check requires **both** shas (`sha && doc && doc.sha`). On an insecure context (ERR-037) both are null, the dialog is skipped, and the notes attach to the wrong document silently. Test that combination.
-
-### ERR-060 - The notes-banner picker with a malformed file
-**P1** * Functional * `src/app.js:2446 openNotesFileFor()`
-
-- **Pre:** As ERR-059 step 1, banner visible.
-- **Steps:**
-  1. **Open notes file…** → pick `truncated.notes.json`.
-- **Expect:** `Could not read that JSON: <parser message>`. The banner is already removed (it is dismissed on click at `src/app.js:2430`), so the user cannot retry from the banner — they must use the notes-header import button.
-- **Watch:** Verify the recovery route exists and works: notes header → import icon → pick a good file → `N notes imported.` If the banner is the only affordance a user knows about, a single mis-pick costs them the flow. Note it as a P2 UX gap.
+  1. **Open PDF or bundle** → pick `wrongshape.notes.json`.
+- **Expect:** `“wrongshape.notes.json” has no notes to import.` (error toast), and the existing 3 notes survive.
+- **Watch:** Repeat with a file whose `annotations` is `[]` (an empty array), named after the open document. That passes the guard but merges nothing: no toast, and the 3 notes are unchanged (DOC-058).
 
 ### ERR-061 - Importing a JSON that has no matching prompts
 **P1** * Copy * `src/app.js:2755 importPrompts()`
@@ -1187,7 +1156,7 @@ Run these with `curl` against `vercel dev` (`http://localhost:3000`) or producti
   3. Select text → **Highlight**; select other text → **✦ Ask AI** → send a question and let it answer.
   4. Capture a figure with the screenshot tool.
   5. Open the find bar and search for a word you can see.
-  6. Notes header → **Save notes** → complete the dialog.
+  6. Sidebar → **Save PDF with notes** → complete the dialog.
   7. Open Settings, switch all three tabs, press **Save**.
   8. Toggle continuous mode off and on.
 - **Expect:** Every one of the eight steps works exactly as it would in a fresh session. No lingering error toast. `#readerFallback` is gone. The console has no uncaught errors accumulated from the earlier failures.
@@ -1206,9 +1175,9 @@ Run these with `curl` against `vercel dev` (`http://localhost:3000`) or producti
 | `loadDocBytes()` src/app.js:196 | ERR-018, ERR-036, ERR-053 |
 | `switchDoc()` src/app.js:203-218 | ERR-017, ERR-018, ERR-020, ERR-092, ERR-096 |
 | `openPdfFile()` src/app.js:219 | ERR-020, ERR-021, ERR-022, ERR-023, ERR-024 |
-| `openFiles()` src/app.js:255 | ERR-001, ERR-008, ERR-023, ERR-025, ERR-031 |
+| `openFiles()` src/app.js:255 | ERR-001, ERR-008, ERR-023, ERR-025, ERR-031, ERR-057 |
 | `importSharedHTML()` src/app.js:279 | ERR-028, ERR-029, ERR-030 |
-| `attachNotesFile()` src/app.js:310 | ERR-026, ERR-027 |
+| `attachNotesFile()` src/app.js:310 | ERR-026, ERR-027, ERR-058 |
 | `renderTree()` empty branch src/app.js:375 | ERR-106 |
 | `updateStorage()` src/app.js:396 | ERR-004, ERR-038 |
 | `setupWorker()` src/app.js:410 | ERR-015, ERR-016 |
@@ -1235,21 +1204,18 @@ Run these with `curl` against `vercel dev` (`http://localhost:3000`) or producti
 | `msgCard()` error branch src/app.js:1805-1806, 1818-1819 | ERR-065, ERR-066, ERR-077 |
 | `ensureMathJax()` src/app.js:2051 / `typesetMath()` src/app.js:2072 | ERR-097 |
 | `render()` empty branch src/app.js:2095-2099 | ERR-105 |
-| `confirmDialog()` src/app.js:2176 | ERR-059, ERR-108, ERR-109 |
-| `applyNotesJSON()` src/app.js:2316 | ERR-057, ERR-058 |
+| `confirmDialog()` src/app.js:2176 | ERR-108, ERR-109 |
+| `applyNotesJSON()` src/app.js:2316 | ERR-058 |
 | `chooseNotesFolder()` src/app.js:2332 | ERR-039, ERR-040, ERR-041 |
-| `notesDirHandle()` src/app.js:2343 | ERR-042, ERR-043, ERR-045 |
-| `writeNotesToFolder()` src/app.js:2352 | ERR-042, ERR-043, ERR-044 |
+| `notesDirHandle()` src/app.js:2343 | ERR-042, ERR-045 |
+| `writeNotesToFolder()` src/app.js:2352 | ERR-042, ERR-044 |
 | `loadNotesFromFolder()` src/app.js:2361 | ERR-045, ERR-046 |
 | `findFolderNotes()` src/app.js:2373 / `maybeOfferFolderNotes()` src/app.js:2396 | ERR-047 |
-| `openNotesFileFor()` src/app.js:2435 | ERR-059, ERR-060 |
 | `scheduleFolderSync()` src/app.js:2451 | ERR-042 |
 | `maybeShowSaveAsTip()` src/app.js:2460 | ERR-050, ERR-051, ERR-108 |
 | `saveAsFile()` src/app.js:2503 | ERR-048, ERR-049, ERR-050, ERR-056 |
-| `downloadNotesJSON()` src/app.js:2524 | ERR-049, ERR-052 |
-| `importNotesJSON()` src/app.js:2533 | ERR-057, ERR-058 |
+| `savePdfWithNotes()` + its download branch | ERR-006, ERR-033, ERR-048, ERR-049, ERR-050, ERR-051, ERR-052, ERR-110 |
 | `exportSelfContainedHTML()` src/app.js:2553 | ERR-053, ERR-054, ERR-055, ERR-056 |
-| `saveNotesNow()` src/app.js:2607 | ERR-043, ERR-048 |
 | `clearActiveNotes()` src/app.js:2634 | ERR-006, ERR-105, ERR-109 |
 | `exportPrompts()` src/app.js:2734 / `importPrompts()` src/app.js:2746 | ERR-061, ERR-062 |
 | `openSettings()` src/app.js:2760 | ERR-071, ERR-072 |

@@ -89,13 +89,13 @@ This document does **not** restate the steps — it points at the authoritative 
 
 | ID | Check | Doc |
 |---|---|---|
-| `STOR-057` | Save writes a valid `.notes.json` with the expected top-level shape | 10 |
-| `STOR-059` | Chromium: Save pops a native Save As dialog | 10 |
-| `STOR-060` | Chromium: choosing an existing file overwrites it in place | 10 |
+| `STOR-057` | Folder sync writes a valid `.notes.json` with the expected top-level shape | 10 |
+| `SHARE-132` | Saving writes every note into the PDF | 11 |
+| `SHARE-133` | The saved PDF reopens here with its notes | 11 |
 | `SHARE-005` | Share exports the ACTIVE document, not the last-shared one | 11 |
 | `SHARE-102` | Anchors, numbering and ordering survive the round trip | 11 |
 
-> **Why these:** `STOR-059`/`STOR-060` are the most recently changed code in the repo and have already been reverted twice. `SHARE-102` proves the export→import loop still preserves anchoring.
+> **Why these:** `SHARE-132`/`SHARE-133` cover **Save PDF with notes**, the website's way to keep notes with the paper. `SHARE-102` proves the export→import loop still preserves anchoring.
 
 ## 8. Security — 3 checks
 

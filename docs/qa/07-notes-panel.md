@@ -1387,10 +1387,10 @@
 
 ## Deliberately not covered here
 
-- **Notes-panel chrome and the injected header buttons** (Save notes, Import notes, Export to PDF, Delete all notes, the panel title, collapse "»", the splitter) - covered in `03-app-shell-and-library.md` §8.
+- **Notes-panel chrome and the injected header buttons** (Export to PDF, Delete all notes, the panel title, collapse "»", the splitter) - covered in `03-app-shell-and-library.md` §8.
 - **Creating annotations** (selection popover, Highlight / Note / ✦ Ask AI, the comment and screenshot tools, rect anchoring, pins, the connector line, renumbering) - covered in `06-annotation-tools.md`.
 - **What the AI actually answers**: the intent router, the agentic ReAct loop and its tool calls, visual/image generation, provider selection, quota and key errors, MathJax loading - covered in `08-ai-and-agent.md`. This document covers only how those results *render* in a card (pending bubble, error bubble, chips, trace disclosure, stick-to-bottom).
-- **Notes persistence and transport**: `.notes.json` save/import, folder sync (`showDirectoryPicker`), the "Open notes file…" banner, cross-document re-attachment - covered in `04-document-lifecycle.md` and the notes-storage document.
+- **Notes persistence and transport**: Save PDF with notes, `.notes.json` import, folder sync (`showDirectoryPicker`), cross-document re-attachment - covered in `04-document-lifecycle.md` and the notes-storage document.
 - **Share-as-HTML export and the read-only bundle viewer** (where the composer and every editing affordance are hidden by `applyReadOnly()`) - covered in the share/export document.
 - **Import sanitisation of malicious notes** (`sanitizeImportedAnnotation`, `safeImgSrc`) beyond the search-query escaping in NOTE-110 - covered in `13-security-and-privacy.md`.
 - **Touch, drawer and on-screen-keyboard behaviour of the panel** (`.replying`, `--kb`, tap targets, focus rules on phones) - covered in `14-responsive-mobile-touch.md`.

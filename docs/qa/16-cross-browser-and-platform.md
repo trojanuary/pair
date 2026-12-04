@@ -7,12 +7,12 @@
 | **ID prefix** | XB |
 | **Scope** | Browser/OS support matrix; File System Access (Save As + folder sync); IndexedDB / localStorage / storage.estimate; crypto.subtle & secure context; canvas + devicePixelRatio; IntersectionObserver; Clipboard + fallback; Blob downloads; the PDF.js worker chain; CDN-loaded Tesseract & MathJax; dvh / safe-area / visualViewport / touch & pinch; print; the one-time non-Chromium "Save As" tip. |
 | **Primary code** | `src/app.js:123-187`, `src/app.js:396-423`, `src/app.js:456-536`, `src/app.js:680-699`, `src/app.js:950-1045`, `src/app.js:1778-1786`, `src/app.js:2051-2082`, `src/app.js:2264-2532`, `src/app.js:3303-3353`, `src/styles.css:538-612`, `app.html` |
-| **Checks** | 104 |
+| **Checks** | 102 |
 
 ## Contents
 - [1. Capability matrix and per-engine boot](#1-capability-matrix-and-per-engine-boot) - 9 checks
-- [2. File System Access - native Save As](#2-file-system-access---native-save-as) - 10 checks
-- [3. File System Access - folder sync](#3-file-system-access---folder-sync) - 11 checks
+- [2. File System Access - native Save As](#2-file-system-access---native-save-as) - 9 checks
+- [3. File System Access - folder sync](#3-file-system-access---folder-sync) - 10 checks
 - [4. The one-time "Save As" tip](#4-the-one-time-save-as-tip) - 10 checks
 - [5. Download fallback path](#5-download-fallback-path) - 7 checks
 - [6. Storage engines: IndexedDB, localStorage, estimate](#6-storage-engines-indexeddb-localstorage-estimate) - 9 checks
@@ -35,7 +35,7 @@ This is the reference table the rest of the document verifies. Run every check i
 | Capability | Code | C | E | F | S | I | A | Fallback when absent |
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|---|
 | `showSaveFilePicker` | `app.js:2503 saveAsFile()` | yes | yes | no | no | no | no | one-time tip, then `<a download>` |
-| `showDirectoryPicker` | `app.js:2332 chooseNotesFolder()` | yes | yes | no | no | no | no | error toast, Export/Import only |
+| `showDirectoryPicker` | `app.js:2332 chooseNotesFolder()` | yes | yes | no | no | no | no | error toast naming Save PDF with notes |
 | Handle persistence in IDB | `app.js:2336 idbPut('dir:notes')` | yes | yes | n/a | n/a | n/a | n/a | n/a |
 | `indexedDB` | `app.js:123 idbOpen()` | yes | yes | yes\* | yes | yes | yes | `_idb = null`, all asset/PDF ops no-op |
 | `localStorage` | `app.js:74 loadState()` / `151 save()` | yes | yes | yes\* | yes\* | yes\* | yes | in-memory session only |
@@ -44,7 +44,7 @@ This is the reference table the rest of the document verifies. Run every check i
 | `IntersectionObserver` | `app.js:530 buildContinuous()` | yes | yes | yes | yes | yes | yes | none - continuous mode would not render |
 | `navigator.clipboard.writeText` | `app.js:1784 copyTextToClipboard()` | yes | yes | yes | yes | yes | yes | `document.execCommand('copy')` |
 | Canvas + `devicePixelRatio` | `app.js:172`, `456 renderPage()` | yes | yes | yes | yes | area-capped | yes | none |
-| `Blob` + `URL.createObjectURL` + `download` | `app.js:2524 downloadNotesJSON()` | yes | yes | yes | yes | yes | yes | none |
+| `Blob` + `URL.createObjectURL` + `download` | `savePdfWithNotes()` | yes | yes | yes | yes | yes | yes | none |
 | Inline PDF.js worker (blob:) | `app.js:410 setupWorker()` | yes | yes | yes | yes | yes | yes | CDN `pdf.worker.min.js` |
 | Tesseract from jsDelivr | `app.js:680 ensureTesseract()` | net | net | net | net | net | net | error toast, no OCR |
 | MathJax from cdnjs | `app.js:2051 ensureMathJax()` | net | net | net | net | net | net | raw LaTeX shown as text |
@@ -150,14 +150,14 @@ This is the reference table the rest of the document verifies. Run every check i
 
 ## 2. File System Access - native Save As
 
-### XB-010 - Save notes opens the OS Save dialog
-**P0** * Functional * `src/app.js:2607 saveNotesNow()`, `src/app.js:2503 saveAsFile()` * Chromium only
+### XB-010 - Save PDF with notes opens the OS Save dialog
+**P0** * Functional * `savePdfWithNotes()`, `src/app.js:2503 saveAsFile()` * Chromium only
 
-- **Pre:** Chrome desktop, sample document open, Settings → Storage set to browser mode (no folder), at least one note exists.
+- **Pre:** Chrome desktop, sample document open, at least one note exists.
 - **Steps:**
-  1. Click the save icon in the notes header (title "Save notes (JSON; auto-saves to your folder when one is set)").
+  1. Click **Save PDF with notes** in the left sidebar.
   2. Observe the dialog.
-- **Expect:** A native OS save sheet opens with the suggested name "BERT — Devlin et al. 2019 (NAACL).notes.json" (spaces preserved, non-word characters replaced by `_`), a file-type entry labelled "Notes JSON", and a starting location of Documents. After confirming, a toast reads "Saved <name>." and the save button flashes green for ~1.4s.
+- **Expect:** A native OS save sheet opens with the suggested name "BERT — Devlin et al. 2019 (NAACL).pdf" (the document's own name, unchanged), a file-type entry labelled "PDF document", and a starting location of Documents. After confirming, a toast reads "Saved <name> with N notes inside."
 - **Watch:** A silent browser download instead of a dialog — that means `saveAsFile()` took its `fallback` branch and the user lost the ability to choose the location.
 
 ### XB-011 - Cancelling the Save dialog writes nothing
@@ -165,30 +165,30 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** As XB-010.
 - **Steps:**
-  1. Click Save notes.
+  1. Click **Save PDF with notes**.
   2. Press Escape / click Cancel in the OS dialog.
   3. Check the Downloads folder and the downloads shelf.
-- **Expect:** Nothing is written anywhere, **no** `.notes.json` appears in Downloads, no toast fires, and the save button does not flash. `saveAsFile()` returns `{status:'cancelled'}` and `saveNotesNow()` returns early at `src/app.js:2615`.
+- **Expect:** Nothing is written anywhere, **no** PDF appears in Downloads, and no toast fires. `saveAsFile()` returns `{status:'cancelled'}` and `savePdfWithNotes()` returns early.
 - **Watch:** A "consolation download" landing in Downloads — the classic regression when `AbortError` stops being distinguished from a real failure.
 
 ### XB-012 - Overwriting an existing file leaves no "(1)" copy
 **P0** * Functional * `src/app.js:2514 saveAsFile()` * Chromium only
 
-- **Pre:** Chrome; a `.notes.json` for this document already saved to a known folder.
+- **Pre:** Chrome; a PDF with notes for this document already saved with **Save PDF with notes** to a known folder.
 - **Steps:**
   1. Add another note.
-  2. Save notes again and pick the **same** existing file in the dialog; confirm the OS "Replace?" prompt.
+  2. Click **Save PDF with notes** again and pick the **same** existing file in the dialog; confirm the OS "Replace?" prompt.
   3. Inspect the folder.
-- **Expect:** Exactly one file, updated in place, containing the new note. The toast reads "Saved <name>." with the name the OS reports (which may differ from the suggestion if the user renamed it).
-- **Watch:** A second file named `… (1).notes.json` — that means the download path ran, not the picker.
+- **Expect:** Exactly one file, updated in place, containing the new note. The toast reads "Saved <name> with N notes inside." with the name the OS reports (which may differ from the suggestion if the user renamed it).
+- **Watch:** A second file named `… (1).pdf` — that means the download path ran, not the picker.
 
 ### XB-013 - A failed write falls back to a download with an explicit toast
 **P1** * Edge * `src/app.js:2519 saveAsFile()` * Chromium only
 
 - **Pre:** Chrome; a read-only folder (macOS: a folder with permissions set to read-only; Windows: a folder denied write for the current user).
 - **Steps:**
-  1. Click Save notes and choose that read-only folder.
-- **Expect:** An error toast (red) reading exactly "Couldn't write there: <message> — downloading a copy instead." — note the curly apostrophe — followed by the file appearing in the normal Downloads folder.
+  1. Click **Save PDF with notes** and choose that read-only folder.
+- **Expect:** An error toast (red) reading exactly "Couldn't write there: <message> — downloading a copy instead." — note the curly apostrophe — followed by the file appearing in the normal Downloads folder and the toast "Downloaded <name> with N notes inside."
 - **Watch:** A silent failure where neither a file nor a toast appears; the user believes their notes were saved.
 
 ### XB-014 - Edge behaves identically to Chrome
@@ -215,9 +215,9 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Firefox desktop and Safari macOS, one note present, the `srw_saveas_tip` localStorage key **already set to `1`** (so the tip does not confuse the observation - clear it again afterwards).
 - **Steps:**
-  1. Click Save notes.
+  1. Click **Save PDF with notes**.
   2. Click "Share as HTML".
-- **Expect:** No OS dialog at any point. The notes file downloads immediately with a toast "Downloaded BERT — Devlin et al. 2019 (NAACL).notes.json"; the HTML downloads with "Exported BERT — Devlin et al. 2019 (NAACL).annotated.html — N.N MB, opens anywhere."
+- **Expect:** No OS dialog at any point. The PDF downloads immediately with a toast "Downloaded BERT — Devlin et al. 2019 (NAACL).pdf with N notes inside."; the HTML downloads with "Exported BERT — Devlin et al. 2019 (NAACL).annotated.html — N.N MB, opens anywhere."
 - **Watch:** A dialog appearing in Safari because a future Safari version ships `showSaveFilePicker` — then the *tip* must stop appearing too (XB-036 covers the gate).
 
 ### XB-017 - Chrome Android takes the non-Chromium path
@@ -225,7 +225,7 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Chrome on Android; one note present.
 - **Steps:**
-  1. Tap Save notes in the notes drawer header.
+  1. Tap **Save PDF with notes** in the left sidebar (open the sidebar first on a narrow screen).
 - **Expect:** No picker (Android has no File System Access pickers). The one-time tip modal appears with the **generic** wording (see XB-033) and the file downloads to the device's Downloads with the usual toast.
 - **Watch:** The app assuming "Chromium ⇒ picker" and hanging with no dialog and no download.
 
@@ -234,20 +234,10 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Chrome Incognito, one note present.
 - **Steps:**
-  1. Save notes to a folder.
-  2. Save notes a second time.
+  1. **Save PDF with notes** to a folder.
+  2. **Save PDF with notes** a second time.
 - **Expect:** The dialog opens **both** times (the code deliberately keeps no handle), and the second dialog may re-open in the last-used directory but never writes without confirmation. No "allow on every visit" permission prompt ever appears.
 - **Watch:** A silent second save with no dialog — that would mean a handle is being cached, which the comment at `src/app.js:2499` explicitly forbids.
-
-### XB-019 - Rapid double-click on Save
-**P1** * Edge * `src/app.js:2607 saveNotesNow()`
-
-- **Pre:** Any engine, one note present.
-- **Steps:**
-  1. Double-click the Save notes button as fast as possible.
-  2. Repeat on Firefox/Safari.
-- **Expect:** Chromium: at most one save dialog is usable; a second dialog request while one is open is rejected by the browser and must surface as a cancelled/fallback path, not an uncaught exception. Firefox/Safari: at most two identical downloads, no error.
-- **Watch:** An uncaught `NotAllowedError` in the console ("File picker already active") that leaves the UI with no toast and no file.
 
 ---
 
@@ -270,7 +260,7 @@ This is the reference table the rest of the document verifies. Run every check i
 - **Steps:**
   1. Open Settings → Storage.
   2. Click "Choose folder…".
-- **Expect:** A red toast reading exactly "Folder sync needs Chrome or Edge. Use Export / Import notes instead." No picker, no state change: Settings still shows the "Choose folder…" button, not a connected folder.
+- **Expect:** A red toast reading exactly "Folder sync needs Chrome or Edge. Use Save PDF with notes instead." No picker, no state change: Settings still shows the "Choose folder…" button, not a connected folder.
 - **Watch:** The button silently doing nothing (no toast) — the user cannot tell whether the click registered.
 
 ### XB-022 - Cancelling the directory picker changes nothing
@@ -290,23 +280,15 @@ This is the reference table the rest of the document verifies. Run every check i
 - **Steps:**
   1. Open the app; add a new note; wait 3 seconds (past the 1.5s `scheduleFolderSync` debounce).
   2. Inspect the folder's `.notes.json`.
-  3. Now click the Save notes button.
-- **Expect:** After step 2 the file is **unchanged** (background sync is non-interactive and cannot prompt). After step 3 Chrome shows its "Let site edit files?" prompt; granting it writes the file and toasts "Saved to "<folder>"." with the green flash.
-- **Watch:** No prompt at all on the interactive save, followed by a fall-through to the Save As dialog — that means `notesDirHandle(true)` lost its `requestPermission` call.
-
-### XB-024 - Denying re-permission falls through to the Save As dialog
-**P1** * Edge * `src/app.js:2608 saveNotesNow()` * Chromium only
-
-- **Pre:** As XB-023, at the permission prompt.
-- **Steps:**
-  1. Click Save notes and **deny** the "Let site edit files?" prompt.
-- **Expect:** `writeNotesToFolder()` returns false and the native Save As dialog opens instead (suggested name `<doc>.notes.json`). Saving there toasts "Saved <name>." — the user is never left with nothing.
-- **Watch:** An error toast "Save failed: …" plus no dialog, stranding the user with unsaved notes.
+  3. Now click "Open PDF or bundle", open any PDF and allow Chrome's "Let site edit files?" prompt.
+  4. Switch back to the first document, add another note and wait 3 seconds.
+- **Expect:** After step 2 the file is **unchanged** (background sync is non-interactive and cannot prompt). Step 3 shows the prompt as part of the open; after granting it, step 4 rewrites the file with both new notes.
+- **Watch:** No prompt at all in step 3 — that means `notesDirHandle(true)` lost its `requestPermission` call, or moved out of the file-open gesture (`src/app.js:224`).
 
 ### XB-025 - Background autosave stays silent when it cannot write
 **P1** * State * `src/app.js:2451 scheduleFolderSync()`, `src/app.js:2352 writeNotesToFolder()` * Chromium only
 
-- **Pre:** Chrome with folder mode set but permission not currently granted (post-restart, before any interactive save).
+- **Pre:** Chrome with folder mode set but permission not currently granted (post-restart, before any PDF is opened).
 - **Steps:**
   1. Type several notes over a minute.
   2. Watch the toast area continuously.
@@ -330,8 +312,8 @@ This is the reference table the rest of the document verifies. Run every check i
 - **Pre:** Chrome with a notes folder on an external drive or a network share.
 - **Steps:**
   1. Eject the drive / disconnect the share.
-  2. Add a note, wait 3s (background sync), then click Save notes (interactive).
-- **Expect:** The background attempt is silent. The interactive attempt shows a red toast "Save failed: <message>" **or** falls through to the Save As dialog — either is acceptable, but the app must not freeze and the note must remain in the panel.
+  2. Add a note, wait 3s (background sync), then click **Save PDF with notes**.
+- **Expect:** The background attempt is silent. **Save PDF with notes** still opens the Save As dialog and saves normally — the app must not freeze and the note must remain in the panel.
 - **Watch:** An unhandled promise rejection in the console and a UI that stops responding to further saves.
 
 ### XB-028 - Opening a PDF re-grants the folder inside the same click gesture
@@ -361,7 +343,7 @@ This is the reference table the rest of the document verifies. Run every check i
 - **Steps:**
   1. Open Settings → Storage on each.
   2. Read the hint paragraph and the buttons.
-- **Expect:** Every engine shows the same text: "Notes are always saved in this browser. Optionally sync a portable **.notes.json** to a folder (Chrome/Edge) — great for backups, other devices, and Google Drive. Export / Import works in any browser.", plus the buttons "Choose folder…", "Export notes (JSON)" and "Import notes (JSON)".
+- **Expect:** Every engine shows the same text: "Notes are always saved in this browser. To keep them with the paper, use **Save PDF with notes**. Optionally sync a portable **.notes.json** to a folder (Chrome/Edge) as an automatic backup — also for other devices and Google Drive.", plus the single button "Choose folder…".
 - **Watch:** The "(Chrome/Edge)" qualifier being dropped in an edit — it is the only in-app disclosure that folder sync is Chromium-only.
 
 ---
@@ -373,7 +355,7 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Firefox desktop; delete the `srw_saveas_tip` key from localStorage (Storage Inspector) so the tip is armed; ≥1 note present.
 - **Steps:**
-  1. Click Save notes.
+  1. Click **Save PDF with notes**.
   2. Read the modal top to bottom.
 - **Expect:** A modal titled "Choose where your files save", with the line "In **Firefox**, turn on one setting to pick where each download goes — and overwrite instead of piling up "(1)" copies.", numbered steps 1 "Open **Settings → General**" and 2 "Scroll to **Files and Applications**", then step 3 "Turn on:" above a boxed setting "Always ask you where to save files" rendered with a filled indigo **toggle**, and a single "Got it" button.
 - **Watch:** The setting box showing a ✓ instead of a toggle (that is the Safari variant) or the browser name reading "your browser" (the UA sniff at `src/app.js:2464` failed).
@@ -383,7 +365,7 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Safari macOS with `srw_saveas_tip` cleared; ≥1 note.
 - **Steps:**
-  1. Click Save notes.
+  1. Click **Save PDF with notes**.
 - **Expect:** Same modal, but "In **Safari**, …", steps "Open **Settings → General**" and "Find **File download location**", the setting "Ask for each download", and the control mock rendered as an indigo **✓** (not a toggle).
 - **Watch:** Safari being misdetected as "your browser" — the sniff at `src/app.js:2465` excludes `chrome|chromium|crios|edg|edgios|android|opr/`, so a Safari build advertising any of those words falls to the generic copy.
 
@@ -392,7 +374,7 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Chrome Android with `srw_saveas_tip` cleared; ≥1 note.
 - **Steps:**
-  1. Tap Save notes.
+  1. Tap **Save PDF with notes**.
 - **Expect:** The modal reads "In **your browser**, turn on one setting …" with a single step "Open your browser's **download settings**" and the setting "Always ask where to save files" with a toggle mock.
 - **Watch:** It claiming "In **Firefox**" or "In **Safari**" — Android Chrome's UA contains neither `firefox` nor a bare `safari` token, so a regression in the exclusion list is the only way that happens.
 
@@ -401,7 +383,7 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Safari on iPhone/iPad with `srw_saveas_tip` cleared; ≥1 note.
 - **Steps:**
-  1. Tap Save notes.
+  1. Tap **Save PDF with notes**.
   2. Read the steps, then try to follow them in iOS Settings.
 - **Expect:** Today the modal says "In **Safari**", "Open **Settings → General**", "Find **File download location**", "Ask for each download" — instructions that describe **macOS** Safari. iOS Safari has no such setting; downloads go to Files.
 - **Watch:** Record this as a known copy defect. It must not regress *worse* (e.g. into a broken layout on a 390px screen — the modal is `max-width:470px` and must fit with the mask's 20px padding).
@@ -411,7 +393,7 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Firefox for iOS (UA contains `FxiOS`), `srw_saveas_tip` cleared, ≥1 note.
 - **Steps:**
-  1. Tap Save notes.
+  1. Tap **Save PDF with notes**.
 - **Expect:** The modal says "In **Firefox**" with the desktop "Files and Applications" steps, because the regex at `src/app.js:2464` matches `fxios`. Verify the modal is still fully readable and dismissible on a phone.
 - **Watch:** Same class of defect as XB-034 — flag if the wording changes without adding an iOS branch.
 
@@ -420,8 +402,8 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Chrome and Edge desktop; explicitly delete `srw_saveas_tip` from localStorage first.
 - **Steps:**
-  1. Click Save notes and complete the native dialog.
-  2. Click Save notes again and cancel.
+  1. Click **Save PDF with notes** and complete the native dialog.
+  2. Click it again and cancel.
   3. Click "Share as HTML" and cancel.
   4. Re-check localStorage for `srw_saveas_tip`.
 - **Expect:** The modal never appears in any of those flows, and the `srw_saveas_tip` key is **never created** (the function returns at its first line because `'showSaveFilePicker' in window` is true).
@@ -432,8 +414,8 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Firefox (or Safari) with `srw_saveas_tip` cleared.
 - **Steps:**
-  1. Save notes → dismiss the tip with "Got it".
-  2. Save notes again.
+  1. **Save PDF with notes** → dismiss the tip with "Got it".
+  2. **Save PDF with notes** again.
   3. Click "Share as HTML".
   4. Reload the page and save once more.
   5. Inspect localStorage.
@@ -445,8 +427,8 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Safari macOS with Settings → Privacy → "Block all cookies" enabled (localStorage reads throw).
 - **Steps:**
-  1. Open the app, create a note, click Save notes.
-- **Expect:** No tip modal at all (the `try/catch` returns early at `src/app.js:2462`), but the `.notes.json` still downloads with the toast "Downloaded <name>". The app itself keeps working for the session.
+  1. Open the app, create a note, click **Save PDF with notes**.
+- **Expect:** No tip modal at all (the `try/catch` returns early at `src/app.js:2462`), but the PDF still downloads with the toast "Downloaded <name> with N notes inside." The app itself keeps working for the session.
 - **Watch:** An uncaught `SecurityError` that aborts `saveAsFile()` before the download — the user gets neither a tip nor a file.
 
 ### XB-039 - Every dismissal path closes the tip
@@ -468,7 +450,7 @@ This is the reference table the rest of the document verifies. Run every check i
 - **Steps:**
   1. Look for any Save/Share button.
   2. Confirm no modal appears at boot or on any interaction.
-- **Expect:** `READONLY` is true, so the save/import/share/settings buttons are hidden entirely and the tip's first guard (`READONLY ||`) prevents it. The bottom banner reads "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX".
+- **Expect:** `READONLY` is true, so the save/share/settings buttons are hidden entirely and the tip's first guard (`READONLY ||`) prevents it. The bottom banner reads "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX".
 - **Watch:** The tip firing in a shared file — it would also try to write `srw_saveas_tip` into the recipient's `file://` origin.
 
 ---
@@ -476,43 +458,43 @@ This is the reference table the rest of the document verifies. Run every check i
 ## 5. Download fallback path
 
 ### XB-041 - Firefox download naming and toast
-**P0** * Functional * `src/app.js:2524 downloadNotesJSON()` * Firefox/Safari only
+**P0** * Functional * `savePdfWithNotes()` * Firefox/Safari only
 
 - **Pre:** Firefox desktop, tip already dismissed, ≥1 note.
 - **Steps:**
-  1. Click Save notes.
+  1. Click **Save PDF with notes**.
   2. Open the downloads panel and the Downloads folder.
-- **Expect:** A file named exactly `BERT — Devlin et al. 2019 (NAACL).notes.json` (the em-dash and spaces preserved; `(` and `)` survive the `[^\w.\- ]` filter as `_`) and a toast "Downloaded <that name>". Opening the file shows valid JSON with `"app": "Source-Linked AI Reading Workspace"` and `"schema": 1`.
-- **Watch:** A file named `download` or `.json` with no basename — the `a.download` attribute was dropped.
+- **Expect:** A file named exactly `BERT — Devlin et al. 2019 (NAACL).pdf` (the document's name unchanged, em-dash and parentheses included) and a toast "Downloaded <that name> with N notes inside." Opening the file with "Open PDF or bundle" brings the notes back.
+- **Watch:** A file named `download` or `.pdf` with no basename — the `a.download` attribute was dropped.
 
 ### XB-042 - Safari macOS piles up "(1)" copies (the behaviour the tip is about)
-**P1** * Edge * `src/app.js:2524 downloadNotesJSON()` * Firefox/Safari only
+**P1** * Edge * `savePdfWithNotes()` * Firefox/Safari only
 
 - **Pre:** Safari macOS with the default "File download location: Downloads" (not "Ask for each download").
 - **Steps:**
-  1. Save notes three times in a row.
+  1. Click **Save PDF with notes** three times in a row.
   2. Inspect ~/Downloads.
-- **Expect:** Three files: `<name>.notes.json`, `<name>-2.notes.json`/`<name> (1).notes.json` etc., depending on OS version. This is the exact pain the tip explains, so it is expected behaviour, not a bug — the check exists so the tip's claim stays truthful.
+- **Expect:** Three files: `<name>.pdf`, `<name>-2.pdf`/`<name> (1).pdf` etc., depending on OS version. This is the exact pain the tip explains, so it is expected behaviour, not a bug — the check exists so the tip's claim stays truthful.
 - **Watch:** If a future change makes Safari overwrite in place, the tip's copy ("overwrite instead of piling up "(1)" copies") becomes wrong and must be updated.
 
 ### XB-043 - Safari iOS download flow
-**P1** * Functional * `src/app.js:2524 downloadNotesJSON()` * iOS only
+**P1** * Functional * `savePdfWithNotes()` * iOS only
 
 - **Pre:** iPhone Safari, ≥1 note, tip dismissed.
 - **Steps:**
-  1. Open the notes drawer and tap Save notes.
+  1. Open the left sidebar and tap **Save PDF with notes**.
   2. Follow the iOS download prompt; then open Files → Downloads.
-- **Expect:** iOS shows its "Download <name>?" sheet; confirming puts the `.notes.json` in Files. The toast "Downloaded <name>" still fires in the app.
-- **Watch:** The tap producing nothing because the synthetic `a.click()` at `src/app.js:2528` was not treated as user-initiated — iOS blocks downloads that are too far from a gesture.
+- **Expect:** iOS shows its "Download <name>?" sheet; confirming puts the PDF in Files. The toast "Downloaded <name> with N notes inside." still fires in the app.
+- **Watch:** The tap producing nothing because the synthetic `a.click()` in `savePdfWithNotes()` was not treated as user-initiated — iOS blocks downloads that are too far from a gesture, and building the PDF takes a moment.
 
 ### XB-044 - Chrome Android download
-**P1** * Functional * `src/app.js:2524 downloadNotesJSON()` * Android only
+**P1** * Functional * `savePdfWithNotes()` * Android only
 
 - **Pre:** Chrome Android, ≥1 note.
 - **Steps:**
-  1. Tap Save notes; accept any storage prompt.
-- **Expect:** A download notification with the correct filename, plus the in-app toast. The file opens as valid JSON from the Files app.
-- **Watch:** The file saved as `.json.txt` or with the em-dash mangled to `_`.
+  1. Tap **Save PDF with notes**; accept any storage prompt.
+- **Expect:** A download notification with the correct filename, plus the in-app toast. The file opens as a PDF from the Files app.
+- **Watch:** The file saved as `.pdf.txt` or with the em-dash mangled to `_`.
 
 ### XB-045 - A very large shared HTML downloads intact
 **P1** * Perf * `src/app.js:2595 exportSelfContainedHTML()`
@@ -541,7 +523,7 @@ This is the reference table the rest of the document verifies. Run every check i
 - **Steps:**
   1. Click "Export (JSON)".
 - **Expect:** On **every** engine including Chrome/Edge, a plain download of `reading-workspace-prompts.json` with the toast "Exported prompt templates." — this path deliberately does not use `saveAsFile()`, so no OS dialog appears anywhere.
-- **Watch:** Inconsistency being reported as a bug; note it in the matrix instead — only Save notes and Share as HTML use the picker.
+- **Watch:** Inconsistency being reported as a bug; note it in the matrix instead — only Save PDF with notes and Share as HTML use the picker.
 
 ---
 
@@ -615,8 +597,8 @@ This is the reference table the rest of the document verifies. Run every check i
   1. Create notes and confirm they persist across a reload.
   2. Confirm via Web Inspector → Storage that the data is only in localStorage (`srw_state_v1`) and IndexedDB (`srw_assets`) — no cookie, no server copy.
   3. Do not visit the site for 7+ days on that device, then return.
-- **Expect:** Notes may be evicted by Safari's cap on script-writable storage. This is a platform behaviour the app cannot prevent — the check exists to confirm the mitigation is present and reachable: Save notes / Share as HTML must be one click away on Safari, and Settings → Storage must still say "Export / Import works in any browser."
-- **Watch:** Any change that removes the export button from the Safari path — it is the only durable backup on that platform.
+- **Expect:** Notes may be evicted by Safari's cap on script-writable storage. This is a platform behaviour the app cannot prevent — the check exists to confirm the mitigation is present and reachable: Save PDF with notes / Share as HTML must be one click away on Safari, and Settings → Storage must still point to **Save PDF with notes**.
+- **Watch:** Any change that removes Save PDF with notes from the Safari path — it is the only durable backup on that platform.
 
 ### XB-055 - Two tabs on the same origin
 **P1** * State * `src/app.js:151 save()`
@@ -659,14 +641,13 @@ This is the reference table the rest of the document verifies. Run every check i
 - **Pre:** Serve the app over plain `http://` on a LAN IP (not `localhost`, which browsers treat as secure), or open `app.html` from `file://`. Test in Chrome, Firefox and Safari.
 - **Steps:**
   1. Open the same PDF twice under different filenames.
-  2. Click Save notes and open the JSON.
-- **Expect:** No exception anywhere. Two separate library rows appear (dedupe is impossible without a hash) and `"sha256": null` appears in the exported JSON's `document` block. `navigator.clipboard` will also be missing here — copy must still work via the `execCommand` fallback (XB-070).
+- **Expect:** No exception anywhere. Two separate library rows appear (dedupe is impossible without a hash). `navigator.clipboard` will also be missing here — copy must still work via the `execCommand` fallback (XB-070).
 - **Watch:** An uncaught `TypeError: crypto.subtle is undefined` in `openPdfFile()` that leaves the reader blank instead of just skipping dedupe.
 
-### XB-059 - Notes files carry a null hash from insecure contexts
+### XB-059 - A notes file with a null hash still attaches
 **P1** * Edge * `src/app.js:2271 docNotesJSON()`, `src/app.js:314 attachNotesFile()`
 
-- **Pre:** A `.notes.json` exported from an insecure context (XB-058) and the matching PDF.
+- **Pre:** A `.notes.json` whose `document.sha256` is `null` (edit a synced file by hand, as a document opened without `crypto.subtle` would write it) and the matching PDF.
 - **Steps:**
   1. On the https site, drag the PDF and that notes file in together.
 - **Expect:** The notes still attach, because `attachNotesFile()` falls back to "opened alongside" (`preferIds`) and then to the filename. The toast reads "N notes attached to "<doc name>"."
@@ -837,10 +818,10 @@ This is the reference table the rest of the document verifies. Run every check i
 ### XB-075 - Full offline boot
 **P0** * Functional * `src/app.js:3303 boot()`
 
-- **Pre:** Load the app once (so it is cached), then switch the OS/devtools to Offline. Test Chrome, Firefox, Safari macOS.
+- **Pre:** Load the app once and click **Save PDF with notes** once (so it is cached, including the `vendor/pdf-lib.min.js` that saving loads on first use), then switch the OS/devtools to Offline. Test Chrome, Firefox, Safari macOS.
 - **Steps:**
   1. Reload the app offline.
-  2. Render pages, highlight text, capture a screenshot, run find-in-document, export notes.
+  2. Render pages, highlight text, capture a screenshot, run find-in-document, click **Save PDF with notes**.
   3. Then ask the AI something.
 - **Expect:** Everything except AI works. The AI request fails with the toast "Could not reach the AI endpoint (/api/ai). This works on the deployed site; when opening the file locally without the server, add a key in Settings or run it via the deployment." The Inter web font falls back to the system stack without breaking the layout.
 - **Watch:** A blank reader offline (worker regression, XB-074) or an unstyled page because the stylesheet was not cached.
@@ -1128,9 +1109,9 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** Firefox desktop, Safari macOS, Safari iOS, Chrome Android.
 - **Steps:**
-  1. Walk the whole UI: left sidebar (Open PDF or bundle, Share as HTML), reader toolbar, notes header (Save / Import / Export PDF / Clear), notes filter popover, Settings → all three tabs, the export view.
+  1. Walk the whole UI: left sidebar (Open PDF or bundle, Save PDF with notes, Share as HTML), reader toolbar, notes header (Export PDF / Clear), notes filter popover, Settings → all three tabs, the export view.
   2. Click every control that could involve the filesystem.
-- **Expect:** Exactly **one** control is Chromium-only and it is still shown to everyone: Settings → Storage → "Choose folder…". Clicking it must produce the toast "Folder sync needs Chrome or Edge. Use Export / Import notes instead." — an explicit, actionable message with a named alternative. Every other control works or degrades to a download on all engines.
+- **Expect:** Exactly **one** control is Chromium-only and it is still shown to everyone: Settings → Storage → "Choose folder…". Clicking it must produce the toast "Folder sync needs Chrome or Edge. Use Save PDF with notes instead." — an explicit, actionable message with a named alternative. Every other control works or degrades to a download on all engines.
 - **Watch:** Any *new* control that calls `showSaveFilePicker`/`showDirectoryPicker` without going through `saveAsFile()`/`fsSupported()` — that is the regression this check exists to catch. Also flag if "Choose folder…" ever becomes silent, disabled with no explanation, or hidden without the hint text that explains why folder sync is unavailable.
 
 ### XB-103 - Marketing copy still states the platform limits
@@ -1147,7 +1128,7 @@ This is the reference table the rest of the document verifies. Run every check i
 
 - **Pre:** One exported `.annotated.html`, opened on all six targets (AirDrop/copy it to the phones and open from Files).
 - **Steps:**
-  1. Confirm the hidden controls: no "Open PDF or bundle", no highlight/comment/screenshot tools, no composer, no Save/Import/Clear/Share, no Settings, no storage widget.
+  1. Confirm the hidden controls: no "Open PDF or bundle", no highlight/comment/screenshot tools, no composer, no Save PDF with notes/Clear/Share, no Settings, no storage widget.
   2. Read a page, expand a note, expand "Show the agent's work", check any math and any embedded screenshot.
   3. Reload the file and confirm nothing was written to that origin's localStorage.
 - **Expect:** Identical read-only experience everywhere, the bottom banner "Read-only annotated paper · To add notes, open this file at pairedx.com · made with PairedX" present, images and math rendering, and `srw_state_v1` absent from the file's origin after a reload (`save()` returns immediately when `READONLY`).
@@ -1162,7 +1143,7 @@ This is the reference table the rest of the document verifies. Run every check i
 | `idbPut()/idbGet()` src/app.js:133-143 | XB-026, XB-056 |
 | `save()` src/app.js:151 | XB-008, XB-050, XB-051, XB-055, XB-104 |
 | `sha256Hex()` src/app.js:181 | XB-001, XB-057, XB-058, XB-059 |
-| `openPdfFile()` src/app.js:219 | XB-028, XB-057 |
+| `openPdfFile()` src/app.js:219 | XB-023, XB-028, XB-057 |
 | `attachNotesFile()` src/app.js:310 | XB-059 |
 | `updateStorage()` src/app.js:396 | XB-001, XB-005, XB-052, XB-053 |
 | `setupWorker()` src/app.js:410 | XB-060, XB-074, XB-075 |
@@ -1183,15 +1164,14 @@ This is the reference table the rest of the document verifies. Run every check i
 | `ensureMathJax()` src/app.js:2051 / `typesetMath()` src/app.js:2072 | XB-078, XB-079, XB-101 |
 | `fsSupported()` src/app.js:2264 | XB-001, XB-021, XB-102 |
 | `chooseNotesFolder()` src/app.js:2332 | XB-020, XB-021, XB-022 |
-| `notesDirHandle()` src/app.js:2343 | XB-023, XB-024 |
+| `notesDirHandle()` src/app.js:2343 | XB-023 |
 | `writeNotesToFolder()` src/app.js:2352 | XB-025, XB-027 |
 | `maybeOfferFolderNotes()` src/app.js:2396 | XB-028 |
 | `scheduleFolderSync()` src/app.js:2451 | XB-025, XB-029 |
 | `maybeShowSaveAsTip()` src/app.js:2460 | XB-031, XB-032, XB-033, XB-034, XB-035, XB-036, XB-037, XB-038, XB-039, XB-040 |
 | `saveAsFile()` src/app.js:2503 | XB-001, XB-010, XB-011, XB-012, XB-013, XB-014, XB-016, XB-017, XB-018 |
-| `downloadNotesJSON()` src/app.js:2524 | XB-041, XB-042, XB-043, XB-044 |
+| `savePdfWithNotes()` + its download branch | XB-010, XB-011, XB-012, XB-013, XB-014, XB-016, XB-017, XB-018, XB-027, XB-031 … XB-038, XB-041, XB-042, XB-043, XB-044, XB-054 |
 | `exportSelfContainedHTML()` src/app.js:2553 | XB-015, XB-045, XB-046 |
-| `saveNotesNow()` src/app.js:2607 | XB-010, XB-019, XB-023, XB-024 |
 | `openSettings()` storage pane src/app.js:2789-2822 | XB-029, XB-030, XB-102 |
 | `exportPrompts()` src/app.js:2734 | XB-047 |
 | `openExport()` / `window.print()` src/app.js:2846, 2876 | XB-098, XB-099, XB-100 |

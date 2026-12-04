@@ -1000,7 +1000,7 @@ Throughout, "the sample" means the bundled document **"BERT — Devlin et al. 20
 **P2** * Visual * `src/styles.css:129`, `src/styles.css:657`, `src/app.js:737 restackBanners()`
 
 - **Steps:**
-  1. Trigger the OCR banner (or the "open notes?" banner), then open the find bar, at ~700px width.
+  1. Trigger the OCR banner, then open the find bar, at ~700px width.
 - **Expect:** The banner (`position:fixed;top:64px`, centred, `z-index:65`) sits above the find bar (`z-index:40`). Both remain fully clickable — the banner must not cover the find input or its buttons.
 - **Watch:** The find bar is offset against the 60px `.rd-top`; the mobile rules keep `.rd-top` at exactly 60px for this reason (`src/styles.css:563-566`). A toolbar height change silently misplaces the find bar and the capture bar.
 

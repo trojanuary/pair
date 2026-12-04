@@ -5,13 +5,13 @@
 | | |
 |---|---|
 | **ID prefix** | OCR |
-| **Scope** | `pageImageCoverage` / `pageNeedsOcr` detection, `detectAndOfferOcr` sampling, `#ocrBanner` copy + controls + `restackBanners` stacking, `ensureTesseract` CDN load, `createTesseractWorker`, `ocrOnePage` canvas rendering, `ocrCollectWords` normalisation, `buildOcrTextLayer` / `applyOcrLayer` / `applyOcrToRendered`, `runOcr` progress + Stop + toasts, `loadOcrStore` + `idbPut('ocr:<sha>')` caching, cancellation on `switchDoc`, and the downstream effect on `ensurePageText`, the find bar, highlight anchoring and the AI agent tools |
+| **Scope** | `pageImageCoverage` / `pageNeedsOcr` detection, `detectAndOfferOcr` sampling, `#ocrBanner` copy + controls + `restackBanners` positioning, `ensureTesseract` CDN load, `createTesseractWorker`, `ocrOnePage` canvas rendering, `ocrCollectWords` normalisation, `buildOcrTextLayer` / `applyOcrLayer` / `applyOcrToRendered`, `runOcr` progress + Stop + toasts, `loadOcrStore` + `idbPut('ocr:<sha>')` caching, cancellation on `switchDoc`, and the downstream effect on `ensurePageText`, the find bar, highlight anchoring and the AI agent tools |
 | **Primary code** | `src/app.js:597-794` (the whole OCR block), `src/app.js:586-595` (`ensurePageText`), `src/app.js:203-218` (`switchDoc`), `src/app.js:482`, `src/app.js:514` (render paths), `src/app.js:3333`, `src/app.js:3352` (`boot`), `src/app.js:123-143` (IndexedDB helpers), `src/styles.css:657-670` (`.top-banner`), `src/styles.css:121-128` (`.textLayer`) |
-| **Checks** | 124 |
+| **Checks** | 123 |
 
 ## Contents
 - [1. Detection of image-only PDFs](#1-detection-of-image-only-pdfs) - 14 checks
-- [2. The OCR offer banner](#2-the-ocr-offer-banner) - 15 checks
+- [2. The OCR offer banner](#2-the-ocr-offer-banner) - 14 checks
 - [3. Tesseract engine load](#3-tesseract-engine-load) - 10 checks
 - [4. Running OCR: progress and per-page recognition](#4-running-ocr-progress-and-per-page-recognition) - 14 checks
 - [5. The rebuilt text layer](#5-the-rebuilt-text-layer) - 13 checks
@@ -252,16 +252,15 @@ The bundled sample **"BERT — Devlin et al. 2019 (NAACL).pdf"** (`src/app.js:38
 - **Expect:** Everything works. The banner is `position:fixed`, has no backdrop, and only its own box takes pointer events.
 - **Watch:** A regression that gives the banner a full-viewport wrapper turns it into an invisible modal that eats clicks on the toolbar.
 
-### OCR-022 - Banner positioning and stacking with the notes banner
+### OCR-022 - Banner positioning
 **P1** * Visual * `src/app.js:737 restackBanners()`
 
-- **Pre:** Storage mode set to a folder (`12-settings-and-templates.md`), so opening a PDF also offers **"Open notes file…"**. Use **SCAN-A** with a matching `.notes.json` in the folder.
+- **Pre:** Use **SCAN-A**.
 - **Steps:**
-  1. Open SCAN-A so both banners can appear.
-  2. Observe both.
-  3. Dismiss the top one and watch the second.
-- **Expect:** The first banner sits at `top: 64px`; the second sits 8px below the first's measured height. They never overlap. When one is dismissed the other animates/jumps up to `top: 64px`.
-- **Watch:** `restackBanners` measures `offsetHeight`, so the OCR banner's *wrapped* two-line height must be measured after it is in the DOM. If it is measured before layout, the second banner overlaps the first by ~20px on narrow windows.
+  1. Open SCAN-A so the banner appears.
+  2. Inspect `#ocrBanner`'s inline `top`.
+- **Expect:** The banner sits at `top: 64px`, centred horizontally, above the reader.
+- **Watch:** `restackBanners()` sets `top` for every `.top-banner`; the OCR banner is the only one today, so it must always land at `64px`, never lower.
 
 ### OCR-023 - OCR banner message wraps instead of truncating
 **P1** * Visual * `src/styles.css:664-665`
@@ -301,15 +300,6 @@ The bundled sample **"BERT — Devlin et al. 2019 (NAACL).pdf"** (`src/app.js:38
   2. Watch Network for 10 seconds.
 - **Expect:** The banner is removed immediately (no fade-out), no `cdn.jsdelivr.net` request is made, and no IndexedDB `ocr:` key appears.
 - **Watch:** Pre-loading Tesseract "so it's ready" on banner *show* rather than on Run would ship a ~4 MB download to every reader who declines — check Network at banner-show time too and confirm it is silent.
-
-### OCR-027 - Dismiss re-stacks any remaining banner
-**P2** * Visual * `src/app.js:750 showOcrBanner()`
-
-- **Pre:** Both the OCR banner and the notes banner showing (see OCR-022), with the OCR banner on top.
-- **Steps:**
-  1. Click **"✕"** on the OCR banner.
-- **Expect:** The remaining notes banner moves up to `top: 64px` immediately — `restackBanners()` is called in the dismiss handler.
-- **Watch:** Forgetting `restackBanners()` in one of the two dismiss handlers leaves a lone banner floating at 120px with an obvious empty gap above it.
 
 ### OCR-028 - Banner survives a page change and a zoom change
 **P2** * State * `src/app.js:741 showOcrBanner()`
@@ -1057,7 +1047,7 @@ The bundled sample **"BERT — Devlin et al. 2019 (NAACL).pdf"** (`src/app.js:38
 - **Pre:** **SCAN-A**, OCR complete.
 - **Steps:**
   1. Highlight a phrase mid-paragraph on page 2.
-  2. Export the notes as `.notes.json` (see `11-share-and-export.md`) and inspect that annotation's `prefix` and `suffix`.
+  2. Let folder sync write the document's `.notes.json` (Settings → Storage → "Choose folder…", Chrome/Edge; see `10-storage-and-persistence.md`) and inspect that annotation's `prefix` and `suffix`.
 - **Expect:** Both carry up to 32 characters of real surrounding text from the page (not empty), matched against the whitespace-normalised OCR page text.
 - **Watch:** If the selection's text does not appear in `pt.text` — which happens when `buildOcrTextLayer`'s span order differs from Tesseract's `data.text` order (multi-column scans) — `idx` is `-1`, `prefix` is `""` and `suffix` is `""`. Check a two-column scan explicitly.
 
@@ -1324,8 +1314,8 @@ Requires the AI harness from `08-ai-and-agent.md` (a working provider key). Wher
 | `ocrOnePage()` `src/app.js:707` | OCR-045, OCR-046, OCR-047, OCR-048, OCR-049, OCR-050, OCR-062, OCR-111, OCR-119, OCR-122 |
 | `OCR_ICON` `src/app.js:724` | OCR-018 |
 | `detectAndOfferOcr()` `src/app.js:725` | OCR-001, OCR-002, OCR-003, OCR-004, OCR-009, OCR-010, OCR-011, OCR-012, OCR-013, OCR-014, OCR-070, OCR-078 |
-| `restackBanners()` `src/app.js:737` | OCR-022, OCR-027 |
-| `showOcrBanner()` `src/app.js:741` | OCR-015, OCR-016, OCR-017, OCR-018, OCR-019, OCR-020, OCR-021, OCR-026, OCR-027, OCR-028 |
+| `restackBanners()` `src/app.js:737` | OCR-022 |
+| `showOcrBanner()` `src/app.js:741` | OCR-015, OCR-016, OCR-017, OCR-018, OCR-019, OCR-020, OCR-021, OCR-026, OCR-028 |
 | `runOcr()` `src/app.js:753` | OCR-025, OCR-032, OCR-040, OCR-041, OCR-042, OCR-047, OCR-052, OCR-053, OCR-067, OCR-068, OCR-069, OCR-072, OCR-073, OCR-074, OCR-075, OCR-076, OCR-080, OCR-110, OCR-113, OCR-114, OCR-116, OCR-117, OCR-118, OCR-121, OCR-123 |
 | `ensurePageText()` `src/app.js:586-595` | OCR-044, OCR-091, OCR-092, OCR-096, OCR-105 |
 | `ensureText()` `src/app.js:1387` | OCR-094, OCR-107, OCR-108 |
@@ -1365,12 +1355,11 @@ Requires the AI harness from `08-ai-and-agent.md` (a working provider key). Wher
 
 ## Deliberately not covered here
 
-- The **"Have notes for X? Open its .notes.json to load them."** banner, `showNotesBanner` and `openNotesFileFor` — covered in `10-storage-and-persistence.md`; only its co-existence with the OCR banner (`restackBanners`) is checked here (OCR-022, OCR-027).
 - PDF.js worker bootstrap, canvas rendering, `outputScale`, zoom controls, continuous-mode `IntersectionObserver` lazy rendering and the find bar's own UI (open/close/step/counter chrome) — covered in `05-reader-and-navigation.md`. This document only checks what OCR changes about them.
 - Selection popover buttons, note creation, pins, connectors and the notes panel — covered in `06-annotation-tools.md` and `07-notes-panel.md`.
 - Provider configuration, prompts, models, streaming, tool chips and AI error copy — covered in `08-ai-and-agent.md`. Section 9 here only checks that OCR text reaches the AI.
 - SHA-256 computation, library de-duplication, trash/restore and document removal — covered in `04-document-lifecycle.md`.
-- `.notes.json` import/export and the exported `.annotated.html` round trip in general — covered in `11-share-and-export.md`; only the OCR-specific consequence is checked here (OCR-090).
+- `.notes.json` files and the exported `.annotated.html` round trip in general — covered in `10-storage-and-persistence.md` and `11-share-and-export.md`; only the OCR-specific consequence is checked here (OCR-090).
 - Landing-page and features-page OCR marketing copy (`features.html:162-168`, `index.html:322-326`) — covered in `01-landing-page.md` and `02-features-page.md`.
 - Storage-quota behaviour and large-document performance budgets in general — covered in `17-performance-and-limits.md`.
 - Screen-reader and keyboard-navigation conformance of the banner beyond `role="status"` and the Stop/`aria-label` mismatch — covered in `15-accessibility.md`.

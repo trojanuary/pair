@@ -32,7 +32,7 @@ PairedX is a reading workspace for papers and reports, available in a browser an
 - **Continuous or single-page** reading, with find-in-document, filters, and tags.
 - **Scanned PDFs get OCR'd on-device** — an image-only PDF is auto-detected; one tap runs OCR **on your device** (nothing uploaded) and rebuilds a real text layer, so find, highlights, and the AI work like a normal text PDF. Results cache, so it runs once.
 - **Bring your own model** — OpenRouter (default) or any OpenAI-compatible endpoint. The website stores your personal key in the browser. The Mac app keeps saved keys in a file only your Mac account can read.
-- **Portable web notes** — notes stay in the browser and can auto-save to a folder as `<doc>.notes.json` (Chrome/Edge), so they travel with the PDF (great for Drive folders and other machines). Export/Import works in any browser.
+- **Portable web notes** — notes stay in the browser and can auto-save to a folder as `<doc>.notes.json` (Chrome/Edge), so they travel with the PDF (great for Drive folders and other machines). In any browser, **Save PDF with notes** keeps them inside the paper.
 - **Fully customizable prompts** — edit every system prompt and even the agent’s tool descriptions in **Settings → Templates**, and export/import them as JSON.
 
 ## Every note stays linked to its source

@@ -1016,14 +1016,14 @@ Where a check says "phone", use a real device if you can. The `@media (max-width
 
 ## 11. Overlays, banners, modals and print at narrow widths
 
-### RESP-098 - Stacked top banners on a phone
+### RESP-098 - The top banner on a phone
 **P1** * Visual * `src/app.js:737 restackBanners()`, `src/styles.css:657-670`
 
-- **Pre:** 390px. A scanned PDF (so `showOcrBanner()` fires) that is also freshly opened with no notes (so `showNotesBanner()` fires). Reset `notesAsked`/`ocrDismissed` first.
+- **Pre:** 390px. A scanned PDF (so `showOcrBanner()` fires). Reset `ocrDismissed` first.
 - **Steps:**
   1. Open the scanned PDF and wait ~1.2s for the OCR detection pass.
-- **Expect:** Both banners are visible and **stacked**, not overlapping: the first at `top:64px`, the second at `64 + firstHeight + 8`. Each is capped at `min(720px, calc(100vw - 32px))` = 358px at 390px. The OCR banner's message wraps to multiple lines (`.top-banner.ocr .tb-msg{white-space:normal}`) and reads "This looks like a **scanned PDF** — no selectable text. Run OCR to make it searchable, highlightable & AI-readable?" with the buttons "Run OCR" and "✕". The notes banner's message ellipsizes on one line ("Have notes for **name**? Open its **.notes.json** to load them." / "Open notes file…").
-- **Watch:** `restackBanners()` reads `offsetHeight`, so it must run **after** the banner is in the DOM and laid out — it is called inside a `requestAnimationFrame`. At 358px wide the OCR message is 3-4 lines tall, so the second banner sits well down the page; verify it does not cover the tools pill or the page's first paragraph in a way that traps the reader.
+- **Expect:** The banner is visible at `top:64px` and capped at `min(720px, calc(100vw - 32px))` = 358px at 390px. Its message wraps to multiple lines (`.top-banner.ocr .tb-msg{white-space:normal}`) and reads "This looks like a **scanned PDF** — no selectable text. Run OCR to make it searchable, highlightable & AI-readable?" with the buttons "Run OCR" and "✕".
+- **Watch:** At 358px wide the OCR message is 3-4 lines tall; verify the banner does not cover the tools pill or the page's first paragraph in a way that traps the reader.
 
 ### RESP-099 - A banner floats above an open drawer
 **P1** * Visual * `src/styles.css:657`, `src/styles.css:548`
@@ -1031,7 +1031,7 @@ Where a check says "phone", use a real device if you can. The `@media (max-width
 - **Pre:** 390px with a banner showing.
 - **Steps:**
   1. Open the notes drawer.
-- **Expect:** The banner (`z-index:65`) renders above the drawer (`z-index:60`) and the scrim (55). Its "✕" is tappable. Confirm dismissing it while a drawer is open works and re-stacks any remaining banner.
+- **Expect:** The banner (`z-index:65`) renders above the drawer (`z-index:60`) and the scrim (55). Its "✕" is tappable. Confirm dismissing it while a drawer is open works.
 - **Watch:** The banner is `left:50%; transform:translateX(-50%)` on the **viewport**, not the reader — with a 359px drawer open at 390px, it sits centred over the drawer, which reads as part of the drawer's UI. Judge whether it is legible there.
 
 ### RESP-100 - The filter popover stays inside the viewport at 390px
@@ -1058,7 +1058,7 @@ Where a check says "phone", use a real device if you can. The `@media (max-width
 
 - **Pre:** 360px. Clear `localStorage['srw_saveas_tip']`. Use Firefox or Safari (the tip never shows where `showSaveFilePicker` exists).
 - **Steps:**
-  1. Tap the save-notes button in the notes header to trigger the tip.
+  1. Open the library drawer and tap "Save PDF with notes" to trigger the tip.
   2. Then trigger a confirm dialog (e.g. the trash button → "Delete all N notes for "…"? This cannot be undone.").
 - **Expect:** The tip's `.confirm-box` is `max-width:470px; width:100%` inside a 20px-padded mask → 320px at 360px wide. Its heading "Choose where your files save", the numbered stepper badges, the connector line and the mock control (a toggle for Firefox, a "✓" for Safari) all fit without horizontal overflow. The confirm dialog's "Delete" / "Cancel" buttons stay on one row (`.confirm-acts` is `justify-content:flex-end` with a 10px gap).
 - **Watch:** The stepper is built from inline styles with a fixed 27px badge and a 14px gap; long step text ("Open **Settings → General**") must wrap, not push the box wider. If the buttons wrap onto two rows, the box has overflowed.
@@ -1156,4 +1156,4 @@ Where a check says "phone", use a real device if you can. The `@media (max-width
 - **Engine-level differences between Chrome, Firefox and Safari** (including `:has()` support, `showSaveFilePicker` availability and `dvh` support) - `16-cross-browser-and-platform.md`. Platform-tagged checks here assume the engine works and test the layout.
 - **Render performance, memory, and very large PDFs** - `17-performance-and-limits.md`. RESP-059 and RESP-067 touch on jank only as a symptom of a specific handler bug.
 - **Export content, PDF fidelity and the share round-trip** - `11-share-and-export.md`. RESP-103, RESP-104 and RESP-105 test only the *layout* of those surfaces at narrow widths.
-- **OCR detection and the OCR run itself** - `09-ocr.md`. RESP-098 uses the OCR banner only as a second stacked banner.
+- **OCR detection and the OCR run itself** - `09-ocr.md`. RESP-098 uses the OCR banner only to check its layout at phone width.

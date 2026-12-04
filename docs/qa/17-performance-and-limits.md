@@ -15,7 +15,7 @@
 - **HUGE-PDF** — a single PDF over 150 MB, any page count (a scanned book works).
 - **SCAN-PDF** — an image-only scanned PDF of 40+ pages (no selectable text).
 - **SAMPLE** — the bundled `BERT — Devlin et al. 2019 (NAACL).pdf`: 16 pages, ~768 KB, seeded with 12 notes / 20 messages / ~976 KB of embedded images.
-- **NOTES-500** — a `.notes.json` you build by exporting a document after driving it to 500+ notes (or by hand-duplicating annotation objects with fresh `id` values).
+- **NOTES-500** — a `.notes.json` you build by letting folder sync write a document after driving it to 500+ notes (or by hand-duplicating annotation objects with fresh `id` values).
 - Chrome DevTools **Performance**, **Memory → Heap snapshot**, **Application → Storage / IndexedDB / Local storage**, and **Network → throttling** are the measuring tools throughout.
 
 All timing targets below are **guidance for a 2020-or-newer laptop on a warm cache**, not hard gates — record the number, compare it to the previous run, and flag regressions of more than ~30%. Only checks that say "**fail**" describe a release blocker.
@@ -911,7 +911,7 @@ All timing targets below are **guidance for a 2020-or-newer laptop on a warm cac
 - **Pre:** Chrome/Edge.
 - **Steps:**
   1. Click "Share as HTML", wait for the OS dialog, press Escape.
-  2. Repeat with the notes Save button (`#btnSaveNotes`).
+  2. Repeat with **Save PDF with notes** in the sidebar.
 - **Expect:** `AbortError` → `status: 'cancelled'` → the function returns immediately. **No** file is written, **no** fallback download happens, and no toast appears.
 - **Watch:** A cancelled dialog that still drops a file in Downloads is the regression. Note the whole ~57 MB string was already built before the dialog opened — cancelling wastes the build but must not leak it.
 
@@ -936,15 +936,15 @@ All timing targets below are **guidance for a 2020-or-newer laptop on a warm cac
 - **Expect:** The preview builds one `.ex-item` per included note in a single `innerHTML` assignment, then calls `scheduleTypeset()`. Guidance: under **~2 s** for 500 notes. The print dialog opens with the print stylesheet applied (`@media print` at `src/styles.css:431`).
 - **Watch:** Every include-toggle rebuilds the entire sheet **and** re-typesets all math. With 500 notes containing math, toggling a checkbox can hang for seconds. Also confirm the browser can actually paginate a several-hundred-page print job without running out of memory.
 
-### PERF-088 - Notes JSON export size and time
-**P1** * Perf * `src/app.js:2607 saveNotesNow()`, `src/app.js:2271 docNotesJSON()`
+### PERF-088 - Synced notes JSON size and time
+**P1** * Perf * `src/app.js:2352 writeNotesToFolder()`, `src/app.js:2271 docNotesJSON()` * Chromium only
 
-- **Pre:** ~500 notes including 20 screenshots.
+- **Pre:** ~500 notes including 20 screenshots. Folder sync connected (Settings → Storage → "Choose folder…").
 - **Steps:**
-  1. Click the Save button (`#btnSaveNotes`) and save the file.
-  2. Check its size on disk.
+  1. Edit one note and wait 3 s for the folder write.
+  2. Check the size of `<doc>.notes.json` on disk.
 - **Expect:** Pretty-printed JSON (`null, 2`), so roughly 1.3× compact. Screenshots stored as `"@idb"` are **not** re-inlined by this path (only `notesJSONForExport` does that, for the HTML share), so the JSON stays text-sized — expect **1–4 MB** for 500 richly-traced notes, not tens of MB.
-- **Watch:** That means a `.notes.json` saved from a profile where images were offloaded carries the literal `"@idb"` and re-importing it elsewhere produces notes with missing screenshots. Verify the round-trip: save, clear all notes, re-import, and check whether screenshot thumbnails survive.
+- **Watch:** That means a `.notes.json` synced from a profile where images were offloaded carries the literal `"@idb"` and opening it elsewhere produces notes with missing screenshots. Verify the round-trip: copy the synced file out of the folder, clear all notes, open the copy with "Open PDF or bundle", and check whether screenshot thumbnails survive.
 
 ### PERF-089 - Self-contained export re-inlines images
 **P1** * Functional * `src/app.js:2540 notesJSONForExport()`
@@ -965,9 +965,9 @@ All timing targets below are **guidance for a 2020-or-newer laptop on a warm cac
 
 - **Pre:** Build a `.notes.json` containing 60 000 minimal annotation objects with unique `id` values (a small script over an exported file works).
 - **Steps:**
-  1. Import it with the Import button (`#btnImportNotes`).
+  1. Choose it with "Open PDF or bundle" (it attaches to its paper by `document.sha256` or file name).
   2. Read the toast and the footer count.
-- **Expect:** Exactly **50 000** annotations are kept (`.slice(0, 50000)`); the toast reads "50000 notes imported." Everything past 50 000 is dropped with no warning.
+- **Expect:** Exactly **50 000** annotations are kept (`.slice(0, 50000)`); the toast reads "50000 notes attached to “<doc>”." Everything past 50 000 is dropped with no warning.
 - **Watch:** The app then has to `renumber()` (sort 50 000) and `render()` (build 50 000 cards) with no virtualisation. Record what actually happens — a multi-minute freeze or an unresponsive-page dialog. Confirm the tab recovers; a crash is a **fail**.
 
 ### PERF-091 - Per-annotation and per-message array caps
@@ -1023,9 +1023,9 @@ All timing targets below are **guidance for a 2020-or-newer laptop on a warm cac
 ### PERF-096 - The app works fully offline except AI and OCR
 **P0** * Edge * `src/app.js:410 setupWorker()`, `src/app.js:1594 errHint()`
 
-- **Pre:** Load `/app` once so everything is cached, then set DevTools → Network to "Offline".
+- **Pre:** Load `/app` once and click **Save PDF with notes** once, so everything is cached (saving loads `vendor/pdf-lib.min.js` on first use), then set DevTools → Network to "Offline".
 - **Steps:**
-  1. Reload and read the sample; scroll, zoom, highlight, capture a screenshot, save notes.
+  1. Reload and read the sample; scroll, zoom, highlight, capture a screenshot, click **Save PDF with notes**.
   2. Ask the AI a question.
 - **Expect:** PDF.js uses the inlined `window.pdfjsWorker` (`workerSrc = ''`) so rendering works with **zero** network. Notes, highlights, screenshots, export and import all work. The AI call fails and the toast reads the `errHint` text: "Could not reach the AI endpoint (/api/ai). This works on the deployed site; when opening the file locally without the server, add a key in Settings or run it via the deployment."
 - **Watch:** Confirm no request is made to `cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174` — that CDN fallback should never fire when the worker is inlined.
@@ -1124,13 +1124,13 @@ All timing targets below are **guidance for a 2020-or-newer laptop on a warm cac
 | `openFilterPopover()` src/app.js:2248-2258 | PERF-037 |
 | `sanitizeImportedMessage/Annotation/Notes` src/app.js:2288-2314 | PERF-090, PERF-091, PERF-092, PERF-095 |
 | `applyNotesJSON()` src/app.js:2316-2331 | PERF-090, PERF-095 |
-| `writeNotesToFolder()` src/app.js:2352-2360 | PERF-052 |
+| `writeNotesToFolder()` src/app.js:2352-2360 | PERF-052, PERF-088 |
 | `scheduleFolderSync()` src/app.js:2450-2455 | PERF-051 |
 | `maybeShowSaveAsTip()` src/app.js:2460-2496 | PERF-086 |
 | `saveAsFile()` src/app.js:2503-2523 | PERF-084, PERF-085, PERF-086 |
 | `notesJSONForExport()` src/app.js:2540-2547 | PERF-089 |
 | `exportSelfContainedHTML()` src/app.js:2553-2601 | PERF-082, PERF-083, PERF-084, PERF-100 |
-| `saveNotesNow()` / `docNotesJSON()` src/app.js:2271, 2607 | PERF-088 |
+| `docNotesJSON()` src/app.js:2271 | PERF-088 |
 | `openExport()` / `buildSheet()` src/app.js:2846-2906 | PERF-087 |
 | `findRun()` / `findGoto()` / `findMarkPage()` src/app.js:2956-3006 | PERF-077, PERF-078, PERF-079, PERF-080, PERF-081 |
 | `wire()` scroll + search listeners src/app.js:3154-3176 | PERF-022, PERF-036, PERF-045, PERF-081 |

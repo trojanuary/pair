@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **ID prefix** | SET |
-| **Scope** | `#btnSettings` → `openSettings()` and everything inside it: `mClose` / `mCancel` / `mSave`, the three `.settab` panes, the two `.def-radio` buttons, `kOpenrouter` / `mOpenrouter` / `mOpenrouterImg` / `mOpenrouterRouter`, `cBase` / `kCompat` / `mCompat` / `mCompatImg` / `mCompatRouter`, `actorName` / `actorInit`, `tgVis` / `tgWeb`, the `pt_<key>` and `pt_tool_<key>` textareas, `[data-reset]`, `ptExport` / `ptImport` / `ptResetAll`, `stFolder` / `stChange` / `stDisconnect` / `stExport` / `stImport`, and the propagation of each saved value into `/api/ai` requests and note rendering. |
+| **Scope** | `#btnSettings` → `openSettings()` and everything inside it: `mClose` / `mCancel` / `mSave`, the three `.settab` panes, the two `.def-radio` buttons, `kOpenrouter` / `mOpenrouter` / `mOpenrouterImg` / `mOpenrouterRouter`, `cBase` / `kCompat` / `mCompat` / `mCompatImg` / `mCompatRouter`, `actorName` / `actorInit`, `tgVis` / `tgWeb`, the `pt_<key>` and `pt_tool_<key>` textareas, `[data-reset]`, `ptExport` / `ptImport` / `ptResetAll`, `stFolder` / `stChange` / `stDisconnect`, and the propagation of each saved value into `/api/ai` requests and note rendering. |
 | **Primary code** | `src/app.js:2643-2842`, `src/app.js:50-118`, `src/app.js:1234-1300`, `src/app.js:1415-1426`, `src/styles.css:366-388`, `src/styles.css:630-653`, `api/ai.js:80-110`, `api/ai-image.js:37-56` |
-| **Checks** | 105 |
+| **Checks** | 103 |
 
 ## Contents
 - [1. Opening and closing the modal](#1-opening-and-closing-the-modal) - 9 checks
@@ -19,7 +19,7 @@
 - [7. Templates: the five system prompts](#7-templates-the-five-system-prompts) - 20 checks
 - [8. Templates: the seven agent tool descriptions](#8-templates-the-seven-agent-tool-descriptions) - 8 checks
 - [9. Prompt export and import](#9-prompt-export-and-import) - 10 checks
-- [10. Storage tab](#10-storage-tab) - 9 checks
+- [10. Storage tab](#10-storage-tab) - 7 checks
 - [11. Layout, responsive, accessibility, security](#11-layout-responsive-accessibility-security) - 5 checks
 
 **Standing setup for this document:** open `/app` in a normal (non-shared) browser profile, with the bundled sample `BERT — Devlin et al. 2019 (NAACL).pdf` loaded. Several checks read the request payload — keep DevTools open on the **Network** tab, filtered to `ai`, and use **Payload / Request** to inspect the JSON body of `/api/ai` and `/api/ai-image`. Several checks read persisted state — DevTools → **Application → Local Storage → key `srw_state_v1`** → the `settings` object.
@@ -291,7 +291,7 @@
 - **Steps:**
   1. Read the last grey line above the footer.
 - **Expect:** "Your own key (if entered) is stored only in this browser and sent per‑request to the site's `/api/ai` proxy as an override; otherwise the server's key is used and never exposed to the browser." `/api/ai` renders in a monospace `<code>` style.
-- **Watch:** This is the app's security promise to the user — it must stay factually true (see SET-098).
+- **Watch:** This is the app's security promise to the user — it must stay factually true (see SET-100).
 
 ### SET-027 - Provider block labels and the "recommended" flag
 **P1** * Copy * `src/app.js:2770`, `src/app.js:2774-2775`
@@ -956,7 +956,7 @@
 - **Pre:** Fresh profile (`settings.storage.mode === 'browser'`). Settings → Storage.
 - **Steps:**
   1. Read the whole pane.
-- **Expect:** Label "Notes storage"; hint "Notes are always saved in this browser. Optionally sync a portable **.notes.json** to a folder (Chrome/Edge) — great for backups, other devices, and Google Drive. Export / Import works in any browser."; then a "Choose folder…" ghost button (`#stFolder`, with a U+2026 ellipsis); then a row with "Export notes (JSON)" (`#stExport`) and "Import notes (JSON)" (`#stImport`).
+- **Expect:** Label "Notes storage"; hint "Notes are always saved in this browser. To keep them with the paper, use **Save PDF with notes**. Optionally sync a portable **.notes.json** to a folder (Chrome/Edge) as an automatic backup — also for other devices and Google Drive."; then a "Choose folder…" ghost button (`#stFolder`, with a U+2026 ellipsis), and nothing else.
 - **Watch:** In browser mode `#stChange` and `#stDisconnect` must not exist in the DOM at all (the template branches on `s.storage.mode`).
 
 ### SET-093 - Choosing a folder closes the modal and discards unsaved edits
@@ -995,42 +995,24 @@
 - **Pre:** Firefox or Safari. Settings → Storage.
 - **Steps:**
   1. Click "Choose folder…".
-- **Expect:** A red toast "Folder sync needs Chrome or Edge. Use Export / Import notes instead." No OS picker; the modal stays open; unsaved edits on other tabs survive.
+- **Expect:** A red toast "Folder sync needs Chrome or Edge. Use Save PDF with notes instead." No OS picker; the modal stays open; unsaved edits on other tabs survive.
 - **Watch:** The button must still be rendered and clickable (it is not feature-gated in the markup) — the guard lives in the handler.
 
-### SET-097 - Export notes from the Storage tab
-**P0** * Functional * `src/app.js:2820`, `src/app.js:2524 downloadNotesJSON()`
-
-- **Pre:** Sample document active with notes. Settings → Storage.
-- **Steps:**
-  1. Click "Export notes (JSON)".
-- **Expect:** A file downloads named after the active document with every character outside `[\w.\- ]` replaced by `_` and a `.notes.json` suffix — for the bundled sample that is exactly `BERT _ Devlin et al. 2019 _NAACL_.notes.json` (`notesFileName()`, `src/app.js:2266`). Toast reads "Downloaded " + that same file name, and the **modal stays open** (unlike the folder buttons).
-- **Watch:** This path always downloads — it never opens the Save As picker, even in Chrome, unlike the reader's own Save button (`saveNotesNow()`, `src/app.js:2607`).
-
-### SET-098 - Import notes from the Storage tab replaces this document's notes
-**P0** * Functional * `src/app.js:2821`, `src/app.js:2533 importNotesJSON()`
-
-- **Pre:** Active document has 3 notes; a `.notes.json` exported earlier with 8 notes for the same document. Settings → Storage.
-- **Steps:**
-  1. Click "Import notes (JSON)" and pick the file.
-- **Expect:** Toast "8 notes imported."; the modal stays open; the notes panel behind the modal already shows the imported notes (`applyNotesJSON` calls `render()`). This entry point **replaces** (no merge) the active document's notes.
-- **Watch:** Cancelling the picker does nothing. An unreadable file toasts "Could not read that JSON: …"; a JSON with no `annotations` array toasts "That file has no notes to import."
-
-### SET-099 - The Storage tab reflects folder state chosen elsewhere
+### SET-099 - The Storage tab reflects the saved folder state
 **P1** * State * `src/app.js:2792`, `src/app.js:2265 storageCfg()`
 
-- **Pre:** Chromium. Sync folder set from a different entry point (e.g. the reader Save flow).
+- **Pre:** Chromium. Sync folder set earlier (SET-093), then the page reloaded.
 - **Steps:**
   1. Open Settings → Storage.
 - **Expect:** Folder mode with the correct folder name — the pane is rebuilt from `state.settings.storage` on every open, never cached.
 - **Watch:** After clearing site data (which drops the IndexedDB directory handle) the pane may still claim folder mode while writes silently fail; confirm the name shown matches the folder that actually receives the file.
 
 ### SET-100 - No API keys leak into any exported artefact
-**P0** * Security * `src/app.js:2553 exportSelfContainedHTML()`, `src/app.js:2524`
+**P0** * Security * `src/app.js:2553 exportSelfContainedHTML()`, `src/app.js:2271 docNotesJSON()`
 
 - **Pre:** Save a recognisable key such as `sk-or-v1-QATESTKEY123` in `#kOpenrouter`.
 - **Steps:**
-  1. Export notes (JSON) from the Storage tab.
+  1. Let folder sync write the active document's `.notes.json` (Storage tab → "Choose folder…", Chromium).
   2. Use "Share as HTML" to build an `.annotated.html`.
   3. Search both files for `QATESTKEY123`, for `sk-or-`, and for `"keys"`.
 - **Expect:** Zero matches in both. The share bundle carries only `readOnly`, `name`, `sha`, `pdfB64` and `notes`; the shared file boots from `defaultState()` (`src/app.js:3284`), so it starts with empty keys.
@@ -1130,8 +1112,7 @@
 | Storage pane markup src/app.js:2789-2802 | SET-092, SET-095, SET-099 |
 | `chooseNotesFolder()` src/app.js:2332, `#stFolder`/`#stChange` src/app.js:2817-2819 | SET-093, SET-094, SET-096 |
 | `#stDisconnect` src/app.js:2822 | SET-095 |
-| `#stExport` src/app.js:2820 → `downloadNotesJSON()` src/app.js:2524 | SET-097, SET-100 |
-| `#stImport` src/app.js:2821 → `importNotesJSON()` src/app.js:2533 | SET-098 |
+| `writeNotesToFolder()` / `docNotesJSON()` src/app.js:2352, 2271 | SET-100 |
 | `defaultState()` src/app.js:54 / `migrateState()` src/app.js:76 | SET-028, SET-036, SET-041, SET-050, SET-060 |
 | `save()` src/app.js:151 | SET-012, SET-072, SET-091 |
 | `esc()` src/app.js:14 | SET-048, SET-056, SET-071 |
@@ -1144,7 +1125,7 @@
 ## Deliberately not covered here
 - The sidebar Storage meter, library tree, and document switching — covered in **03 app shell and library**.
 - Folder-sync mechanics themselves (auto-write debounce, permission re-prompts, `.notes.json` file naming, cross-device merge, `maybeOfferFolderNotes`) — covered in **10 storage and persistence**; this document only checks the Settings→Storage tab's controls and their effect on the modal.
-- Note import/export correctness (annotation sanitisation, merge-by-id, sha mismatch confirm) — covered in **10 storage and persistence** and **11 share and export**.
+- Note import/export correctness (annotation sanitisation, merge-by-id) — covered in **10 storage and persistence** and **11 share and export**.
 - The self-contained `.annotated.html` build and its read-only viewer — covered in **11 share and export**; only the key-leak check (SET-100) and the hidden gear (SET-018) belong here.
 - AI answer quality, the ReAct loop's step budget, trace rendering, streaming, retry and re-ask — covered in **08 AI and agent**; this document only proves the *configured* prompt/model/tool text reaches the request.
 - Visual generation UI (image framing, approximation badge, ascii rendering) — covered in **08 AI and agent**; only the prompt plumbing is checked here.

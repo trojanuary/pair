@@ -111,6 +111,14 @@ def selected(page):
     return " ".join(page.evaluate("() => getSelection().toString()").split())
 
 
+def expect_selection(page, text):
+    # WebKit can recalculate its native range after the mouse stops; a busy CI Mac may take a while.
+    try:
+        page.wait_for_function("text => getSelection().toString().split(/\\s+/).join(' ').trim() === text", arg=text, timeout=3000)
+    except Exception:
+        raise AssertionError(selected(page)) from None
+
+
 def focus(page):
     return page.evaluate("() => [getSelection().focusNode?.textContent, getSelection().focusOffset]")
 
@@ -129,11 +137,7 @@ def check_mouse(page, url):
     assert selected(page) == "June 2022.", selected(page)
     move(page, right + 24, bottom + 1)
     assert focus(page) == ["June 2022.", 10], focus(page)
-    # WebKit can recalculate its native range after the mouse stops; a busy CI Mac may take a while.
-    try:
-        page.wait_for_function("() => getSelection().toString().split(/\\s+/).join(' ').trim() === 'June 2022.'", timeout=3000)
-    except Exception:
-        raise AssertionError(selected(page)) from None
+    expect_selection(page, "June 2022.")
     move(page, bullet - 8, bullet_y)
     assert focus(page) == ["•", 0], focus(page)
     move(page, heading - 8, heading_y)
@@ -157,8 +161,8 @@ def check_mouse(page, url):
     move(page, january + 25, january_y)
     page.wait_for_timeout(450)  # Hold through the reader's selectionchange debounce.
     expect_notes(page, 1)
+    expect_selection(page, "Annual meeting, January 2017.")
     quote = selected(page)
-    assert quote == "Annual meeting, January 2017.", quote
     page.mouse.up()
     expect(cards).to_have_count(2)
     notice = page.locator("#toasts .toast").filter(has_text="Highlighted").last
@@ -235,6 +239,129 @@ def check_touch(browser, url):
         expect(page.locator("#notesList .card")).to_have_count(1)
 
 
+REVIEW_BOX = """() => {
+  const span = [...document.querySelectorAll('#contPages .pg[data-page="1"] .textLayer span')].find(s => s.textContent === 'REVIEW');
+  const r = span && span.getBoundingClientRect();
+  return r && { x: r.x + r.width / 2, y: r.y + r.height / 2, height: r.height };
+}"""
+
+# Chrome, Firefox and the Mac app report a trackpad pinch as wheel events with ctrlKey, a few pixels each.
+TRACKPAD_PINCH = """([x, y, steps, delta]) => {
+  const target = document.elementFromPoint(x, y); let prevented = 0;
+  for (let i = 0; i < steps; i++) {
+    const e = new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: delta, ctrlKey: true, bubbles: true, cancelable: true });
+    target.dispatchEvent(e); prevented += e.defaultPrevented;
+  }
+  return prevented;
+}"""
+
+# Safari reports a trackpad pinch as gesture events carrying the scale.
+SAFARI_PINCH = """([x, y, scale]) => {
+  const target = document.elementFromPoint(x, y);
+  for (const [type, s] of [['gesturestart', 1], ['gesturechange', scale], ['gestureend', scale]]) {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperties(e, { clientX: { value: x }, clientY: { value: y }, scale: { value: s } });
+    target.dispatchEvent(e);
+  }
+}"""
+
+
+# Two fingers on a touch screen, moving from one gap to another. Only where the browser can make touches:
+# WebKit on a Mac has Touch but refuses to construct one.
+TOUCH_PINCH = """([x, y, from, to]) => {
+  try { new Touch({ identifier: 0, target: document.body }); } catch (e) { return false; }
+  const target = document.elementFromPoint(x, y);
+  const fingers = gap => [1, 2].map(id => new Touch({ identifier: id, target, clientX: x + (id === 1 ? -gap : gap) / 2, clientY: y }));
+  const fire = (type, touches) => target.dispatchEvent(new TouchEvent(type, { touches, changedTouches: touches, bubbles: true, cancelable: true }));
+  fire('touchstart', fingers(from)); fire('touchmove', fingers(to)); fire('touchend', []);
+  return true;
+}"""
+
+
+def check_zoom(browser, url):
+    """Ctrl or ⌘ + wheel and trackpad pinches zoom the paper around the pointer, not the whole page."""
+    with browser.new_context(viewport={"width": 1460, "height": 940}) as context:
+        page = context.new_page()
+        open_paper(page, url)
+        reader = page.locator("#rdScroll")
+        level = lambda: int(page.locator("#zoomVal").inner_text().rstrip("%"))
+
+        def zoom(gesture, hold="both", at=None):
+            """Zooms with the pointer on the word REVIEW (or at at(word)). hold: which way that spot must stay put."""
+            word, before = page.evaluate(REVIEW_BOX), level()
+            x, y = at(word) if at else (word["x"], word["y"])
+            page.mouse.move(x, y)
+            gesture(x, y)
+            expect(page.locator("#zoomVal")).not_to_have_text(f"{before}%")
+            after = level()
+            # Drawn again at the new size, with the word that was under the pointer still under it, unless
+            # the reader is scrolled to an edge of the page and can't move further.
+            page.wait_for_function(f"""([x, y, height, hold]) => {{
+              const r = ({REVIEW_BOX})(), rd = document.getElementById('rdScroll');
+              const held = (moved, scroll, end) => Math.abs(moved) < 6 || scroll <= 0 || scroll >= end - 1;
+              return !!r && Math.abs(r.height - height) < 2
+                && (hold === 'none' || held(r.y - y, rd.scrollTop, rd.scrollHeight - rd.clientHeight))
+                && (hold !== 'both' || held(r.x - x, rd.scrollLeft, rd.scrollWidth - rd.clientWidth));
+            }}""", arg=[word["x"], word["y"], word["height"] * after / before, hold])
+            return before, after
+
+        def wheel_notches(key, count=1, down=False):
+            def gesture(x, y):
+                page.keyboard.down(key)
+                for _ in range(count):
+                    page.mouse.wheel(0, 100 if down else -100)
+                page.keyboard.up(key)
+            return gesture
+
+        # In the grey margin beside the page, the same height on the page stays under the pointer.
+        margin = reader.bounding_box()["x"] + 3
+        before, after = zoom(wheel_notches("Control"), hold="vertical", at=lambda word: (margin, word["y"]))
+        assert abs(after - before * 1.284) <= 2, (before, after)   # one notch zooms in about 28%
+        top, end = reader.evaluate("el => [el.scrollTop, el.scrollHeight - el.clientHeight]")
+        assert 0 < top < end, (top, end)   # held by scrolling, not by an edge
+        before, after = zoom(wheel_notches("Meta"))
+        assert abs(after - before * 1.284) <= 2, (before, after)
+
+        def trackpad_out(x, y):
+            assert page.evaluate(TRACKPAD_PINCH, [x, y, 10, 3]) == 10   # the browser never zooms the whole page
+        before, after = zoom(trackpad_out, hold="none")
+        assert abs(after - before * 0.741) <= 2, (before, after)
+
+        before, after = zoom(lambda x, y: page.evaluate(SAFARI_PINCH, [x, y, 1.5]))
+        assert abs(after - before * 1.5) <= 2, (before, after)
+
+        zoom(wheel_notches("Control", 8))
+        expect(page.locator("#zoomVal")).to_have_text("300%")
+
+        # Without Ctrl or ⌘ the wheel scrolls, as before.
+        top = reader.evaluate("el => el.scrollTop")
+        page.mouse.wheel(0, 300)
+        page.wait_for_function("top => document.getElementById('rdScroll').scrollTop !== top", arg=top)
+        expect(page.locator("#zoomVal")).to_have_text("300%")
+
+        # Close to a limit, a whole gesture still reaches it, though only a sliver of it fits. 285% is
+        # within 6% of 300%, the movement below which a gesture counts as a nudge rather than a zoom.
+        def at_center(gesture, expected):
+            box = reader.bounding_box()
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            page.mouse.move(x, y)
+            gesture(x, y)
+            expect(page.locator("#zoomVal")).to_have_text(expected)
+
+        def from_285():
+            page.locator("#zoomOut").click()
+            expect(page.locator("#zoomVal")).to_have_text("285%")
+
+        from_285()
+        at_center(wheel_notches("Control"), "300%")
+        from_285()
+        at_center(lambda x, y: page.evaluate(SAFARI_PINCH, [x, y, 1.3]), "300%")
+        from_285()
+        at_center(lambda x, y: page.evaluate(TOUCH_PINCH, [x, y, 100, 130]) or page.locator("#zoomIn").click(), "300%")
+        at_center(wheel_notches("Control", 7, down=True), "52%")
+        at_center(wheel_notches("Control", down=True), "50%")
+
+
 def check_caret_fallbacks(browser, url):
     # Exercise the legacy WebKit caret API, then a browser exposing neither API.
     for legacy in (True, False):
@@ -305,6 +432,8 @@ def main():
                 print(f"{name} {browser.version} passed drag, reverse, save, reopen, double-click and rotated text", flush=True)
                 check_busy_page(browser, url)
                 print(f"{name} passed a late selection check during the next drag", flush=True)
+                check_zoom(browser, url)
+                print(f"{name} passed Ctrl and ⌘ wheel zoom and trackpad pinches, held under the pointer, from the margin and up to both limits", flush=True)
                 if name in ("chromium", "webkit"):
                     check_touch(browser, url)
                     print(f"{name} passed touch input and the mobile highlight toolbar", flush=True)
