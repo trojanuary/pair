@@ -290,6 +290,17 @@ PINCH_FRAMES = """([x, y]) => new Promise(done => {
 })"""
 
 
+# One Ctrl + wheel notch; when it ends and the pages start redrawing (the zoom label changes), a second
+# notch arrives at once, while they are still being drawn.
+NOTCH_DURING_REDRAW = """([x, y]) => new Promise(done => {
+  const label = document.getElementById('zoomVal');   // each notch goes to what is under the pointer then, as a real one does
+  const notch = () => document.elementFromPoint(x, y).dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true }));
+  new MutationObserver((_, watch) => { watch.disconnect(); notch(); done(); })
+    .observe(label, { childList: true, characterData: true, subtree: true });
+  notch();
+})"""
+
+
 # Two fingers on a touch screen, moving from one gap to another. Only where the browser can make touches:
 # WebKit on a Mac has Touch but refuses to construct one.
 TOUCH_PINCH = """([x, y, from, to]) => {
@@ -394,6 +405,11 @@ def check_zoom(browser, url):
         at_center(lambda x, y: page.evaluate(TOUCH_PINCH, [x, y, 100, 130]) or page.locator("#zoomIn").click(), "300%")
         at_center(wheel_notches("Control", 7, down=True), "52%")
         at_center(wheel_notches("Control", down=True), "50%")
+
+        # A notch that arrives while the pages are still redrawing from the last one counts too.
+        page.locator("#zoomIn").click()
+        expect(page.locator("#zoomVal")).to_have_text("65%")
+        at_center(lambda x, y: page.evaluate(NOTCH_DURING_REDRAW, [x, y]), "107%")   # 65% * 1.284 * 1.284
 
 
 def check_caret_fallbacks(browser, url):

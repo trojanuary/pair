@@ -1453,6 +1453,9 @@ async function endZoom(fitOnZoomOut) {
     unscale();
     const drawn = updateZoom();
     hold();
+    // In the continuous view the next pinch or wheel notch may start while the pages are still being
+    // drawn, so none is lost. The single-page view draws one page at a time, so it waits.
+    if (state.ui.continuous) zoomBusy = false;
     await drawn;
     drawHighlights(); drawPins(); drawConnector();
   } finally { zoomBusy = false; }
