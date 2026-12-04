@@ -257,7 +257,6 @@ async function pagePicture(page) {
 }
 async function switchDoc(id, reload = false) {
   if (id === state.ui.activeDoc && !reload) { renderTree(); return; }
-  document.getElementById('notesBanner')?.remove();   // clear a stale "open notes?" banner on switch
   document.getElementById('ocrBanner')?.remove(); if (ocrRunning) ocrCancel = true;   // stop OCR for the doc we're leaving
   const doc = state.docs.find(d => d.id === id); if (!doc) { toast('Document not found.', 'err'); return; }
   state.ui.activeDoc = id; state.ui.activeId = null; state.ui.page = 1;
@@ -397,9 +396,6 @@ async function openFiles(files) {
     let obj; try { obj = JSON.parse(await nf.text()); } catch (e) { toast('Could not read ' + nf.name + ' — not valid JSON.', 'err'); continue; }
     await attachNotesFile(obj, nf.name, pdfs.length ? { ids: openedIds, single: pdfs.length === 1 } : null);
   }
-  // Opened a single PDF with no notes alongside it, and no notes folder is set to auto-search:
-  // offer to pick its .notes.json by hand (folder mode is handled in openPdfFile → maybeOfferFolderNotes).
-  if (!desktop && storageCfg().mode !== 'folder' && openedIds.length === 1 && !notes.length) maybeOfferNotesFallback(openedIds[0]);
 }
 // Import a shared single-file HTML (exported by exportSelfContainedHTML): pull the embedded PDF +
 // notes back out and add them as a normal, editable library document, so the recipient can keep
@@ -2778,8 +2774,8 @@ function openFilterPopover(anchor) {
 /* ---------- portable JSON notes storage ----------
    A human-readable "<doc>.notes.json" holding all annotations for a document. It auto-saves
    into a folder you pick (File System Access API — Chrome/Edge), so notes live next to your
-   PDFs and sync anywhere the folder does (e.g. a Google Drive folder). Export/Import works in
-   every browser as a fallback. Nothing leaves the browser except the folder you choose. */
+   PDFs and sync anywhere the folder does (e.g. a Google Drive folder). Opening a .notes.json
+   with its PDF still imports it. Nothing leaves the browser except the folder you choose. */
 function fsSupported() { return typeof window !== 'undefined' && 'showDirectoryPicker' in window; }
 function storageCfg() { state.settings.storage = state.settings.storage || { mode: 'browser', folderName: '' }; return state.settings.storage; }
 function notesFileName(docId) {
@@ -2888,7 +2884,7 @@ function mergeNote(cur, inc) {
   return { ...newer, id: cur.id, pid: cur.pid, messages: [...messages.values()].sort((a, b) => time(a) - time(b)) };
 }
 async function chooseNotesFolder() {
-  if (!fsSupported()) { toast('Folder sync needs Chrome or Edge. Use Export / Import notes instead.', 'err'); return false; }
+  if (!fsSupported()) { toast('Folder sync needs Chrome or Edge. Use Save PDF with notes instead.', 'err'); return false; }
   try {
     const h = await window.showDirectoryPicker({ mode: 'readwrite', id: 'srw-notes', startIn: 'documents' });
     idbPut('dir:notes', h);
@@ -2966,45 +2962,6 @@ async function maybeOfferFolderNotes(docId, dir) {
   try { const n = applyNotesJSON(found.obj, docId, { merge: true }); toast(n + ' note' + (n === 1 ? '' : 's') + ' loaded from “' + dir.name + '”.'); }
   catch (e) { toast('Could not read the notes file: ' + (e.message || e), 'err'); }
 }
-// No notes folder set and the freshly opened PDF has no notes yet: a browser can't peek into its
-// folder, so surface a slim, non-blocking banner to pick the .notes.json by hand. Once per document.
-function maybeOfferNotesFallback(docId) {
-  const doc = state.docs.find(d => d.id === docId); if (!doc) return;
-  if (doc.notesAsked) return;                                        // already asked — don't nag
-  if (state.annotations.some(a => docIdOf(a) === docId)) return;     // already has notes
-  doc.notesAsked = true; save();                                     // mark asked, whether or not they proceed
-  showNotesBanner(docId, doc.name);
-}
-// A dismissible announcement strip across the top of the reader — click to add notes, or ✕ to close.
-// Non-blocking: no backdrop, the page stays fully usable underneath.
-function showNotesBanner(docId, name) {
-  const old = document.getElementById('notesBanner'); if (old) old.remove();
-  const b = el('<div id="notesBanner" class="top-banner" role="status">'
-    + '<span class="tb-ic"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h8l6 6v14H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg></span>'
-    + '<span class="tb-msg">Have notes for <b>' + esc(name) + '</b>? Open its <b>.notes.json</b> to load them.</span>'
-    + '<button class="tb-act" id="tbOpen">Open notes file…</button>'
-    + '<button class="tb-x" id="tbClose" aria-label="Dismiss">✕</button></div>');
-  document.body.appendChild(b);
-  b.querySelector('#tbOpen').onclick = () => { b.remove(); restackBanners(); openNotesFileFor(docId); };  // direct click keeps the file-picker gesture
-  b.querySelector('#tbClose').onclick = () => { b.remove(); restackBanners(); };
-  requestAnimationFrame(() => { b.classList.add('show'); restackBanners(); });
-}
-// Pick a .notes.json and merge it into the given document (with a nudge if it was saved for another PDF).
-function openNotesFileFor(docId) {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/json,.json';
-  inp.onchange = async () => {
-    const f = inp.files && inp.files[0]; if (!f) return;
-    try {
-      const obj = JSON.parse(await f.text());
-      const doc = state.docs.find(d => d.id === docId);
-      const sha = obj.document && obj.document.sha256;
-      if (sha && doc && doc.sha && sha !== doc.sha && !(await confirmDialog('“' + f.name + '” was saved for a different PDF. Attach it to “' + doc.name + '” anyway?', { okLabel: 'Attach', cancelLabel: 'Cancel' }))) return;
-      const n = applyNotesJSON(obj, docId, { merge: true });
-      toast(n + ' note' + (n === 1 ? '' : 's') + ' loaded.');
-    } catch (e) { toast('Could not read that JSON: ' + (e.message || e), 'err'); }
-  };
-  inp.click();
-}
 let _folderSyncT;
 function scheduleFolderSync() {
   if (storageCfg().mode !== 'folder') return;
@@ -3078,20 +3035,6 @@ async function saveAsFile(suggestedName, contents, accept) {
     toast('Couldn’t write there: ' + (e && e.message || e) + ' — downloading a copy instead.', 'err');
     return { status: 'fallback' };
   }
-}
-function downloadNotesJSON(docId) {
-  try {
-    const blob = new Blob([JSON.stringify(docNotesJSON(docId), null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob); const a = document.createElement('a');
-    a.href = url; a.download = notesFileName(docId); document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-    toast('Downloaded ' + notesFileName(docId));
-  } catch (e) { toast('Could not export: ' + (e.message || e), 'err'); }
-}
-function importNotesJSON() {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/json,.json';
-  inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return; try { const n = applyNotesJSON(JSON.parse(await f.text()), state.ui.activeDoc); toast(n + ' note' + (n === 1 ? '' : 's') + ' imported.'); } catch (e) { toast('Could not read that JSON: ' + (e.message || e), 'err'); } };
-  inp.click();
 }
 async function shareAsset(path) {
   const response = await fetch(path);
@@ -3202,34 +3145,13 @@ async function savePdfWithNotes(docId = state.ui.activeDoc) {
     toast('Downloaded ' + name + ' ' + done);
   } catch (e) { toast('Could not save the PDF: ' + (e && e.message || e), 'err'); }
 }
-function flashSaved() { const b = document.getElementById('btnSaveNotes'); if (b) { b.classList.add('saved'); setTimeout(() => b.classList.remove('saved'), 1400); } }
-// Save button. If a sync folder is set (Settings → Storage) it silently overwrites there; otherwise
-// it pops a Save As dialog so the user chooses where — and can overwrite in place instead of piling
-// up "(1)" copies. Nothing is remembered, so it never silently re-saves or re-prompts. Browsers
-// without showSaveFilePicker fall back to a plain download.
-async function saveNotesNow() {
-  if (desktop) return desktop.save();
-  if (storageCfg().mode === 'folder' && await writeNotesToFolder(state.ui.activeDoc, true)) {
-    toast('Saved to “' + storageCfg().folderName + '”.'); flashSaved(); return;
-  }
-  const r = await saveAsFile(notesFileName(state.ui.activeDoc),
-    JSON.stringify(docNotesJSON(state.ui.activeDoc), null, 2),
-    { desc: 'Notes JSON', map: { 'application/json': ['.json'] } });
-  if (r.status === 'saved') { toast('Saved ' + r.name + '.'); flashSaved(); return; }
-  if (r.status === 'cancelled') return;                       // dialog dismissed → save nothing
-  downloadNotesJSON(state.ui.activeDoc); flashSaved();
-}
 function injectNotesButtons() {
   const fb = document.getElementById('btnFilter'); if (!fb) return;
   // Retire the reader-toolbar "⋯" and the notes "⋮" menu — everything is a labelled button now.
   ['btnExportTop', 'btnNotesMenu'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); });
   const mk = (id, before, title, svg, on) => { if (!before || document.getElementById(id)) return; const b = el('<button class="icon-btn" id="' + id + '" title="' + title + '">' + svg + '</button>'); before.parentNode.insertBefore(b, before); b.onclick = on; };
-  const SAVE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7"/><path d="M8 13h8v6H8z"/></svg>';
-  const IMPORT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M2 15h10"/><path d="m9 18 3-3-3-3"/></svg>';
   const PDF = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h8l6 6v14H6z"/><path d="M14 2v6h6"/><rect x="5" y="12.5" width="14" height="7" rx="1.5" fill="currentColor" stroke="none"/><text x="12" y="18" font-size="5.4" font-weight="700" text-anchor="middle" fill="#fff" stroke="none" font-family="Arial,Helvetica,sans-serif">PDF</text></svg>';
   const TRASH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
-  mk('btnSaveNotes', fb, 'Save notes (JSON; auto-saves to your folder when one is set)', SAVE, () => saveNotesNow());
-  mk('btnImportNotes', fb, 'Import notes from a JSON file', IMPORT, () => importNotesJSON());
   mk('btnExportPdf', fb, 'Export annotations to PDF', PDF, () => openExport());
   const cr = document.getElementById('btnCollapseRight');
   mk('btnClearNotes', cr || fb, 'Delete all notes for this document', TRASH, () => clearActiveNotes());
@@ -3415,7 +3337,7 @@ function openSettings(note) {
       <div class="tabpane hidden" data-pane="templates">${templatesPaneHTML()}</div>
       <div class="tabpane hidden" data-pane="storage">
         <div class="field"><label>Notes storage</label>
-        <div class="hint" style="margin-top:0">Notes are always saved in this browser. Optionally sync a portable <b>.notes.json</b> to a folder (Chrome/Edge) — great for backups, other devices, and Google Drive. Export / Import works in any browser.</div>
+        <div class="hint" style="margin-top:0">Notes are always saved in this browser. To keep them with the paper, use <b>Save PDF with notes</b>. Optionally sync a portable <b>.notes.json</b> to a folder (Chrome/Edge) as an automatic backup — also for other devices and Google Drive.</div>
         ${(s.storage && s.storage.mode === 'folder')
           ? `<div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
                <span style="font-size:13px;color:var(--text)">Notes sync to <b>📁 ${esc(s.storage.folderName || 'your folder')}</b></span>
@@ -3423,10 +3345,6 @@ function openSettings(note) {
                <button type="button" class="btn-link" id="stDisconnect">Turn off</button>
              </div>`
           : `<div style="margin-top:12px"><button type="button" class="btn ghost" id="stFolder">Choose folder…</button></div>`}
-        <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
-          <button type="button" class="btn ghost" id="stExport">Export notes (JSON)</button>
-          <button type="button" class="btn ghost" id="stImport">Import notes (JSON)</button>
-        </div>
         </div>
       </div>
     </div>
@@ -3445,8 +3363,6 @@ function openSettings(note) {
   { const pick = async () => { if (await chooseNotesFolder()) close(); };
     const stF = $('#stFolder', m); if (stF) stF.onclick = pick;
     const stC = $('#stChange', m); if (stC) stC.onclick = pick; }
-  { const stE = $('#stExport', m); if (stE) stE.onclick = () => downloadNotesJSON(state.ui.activeDoc); }
-  { const stI = $('#stImport', m); if (stI) stI.onclick = () => importNotesJSON(); }
   { const stD = $('#stDisconnect', m); if (stD) stD.onclick = () => { state.settings.storage = { mode: 'browser', folderName: '' }; save(); close(); toast('Folder sync off — notes stay in this browser.'); }; }
   $('#mSave', m).onclick = async () => {
     if (desktop) {
@@ -3952,7 +3868,7 @@ function initBundleState() {
 function applyReadOnly() {
   document.body.classList.add('readonly');
   ['newBtn', 'fileInput', 'toolHi', 'toolText', 'toolComment', 'toolShot', 'composer',
-   'btnSaveNotes', 'btnImportNotes', 'btnClearNotes', 'btnShareHtml', 'btnSavePdf', 'btnSettings'
+   'btnClearNotes', 'btnShareHtml', 'btnSavePdf', 'btnSettings'
   ].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
   $$('.sb-storage').forEach(e => e.style.display = 'none');
   const banner = el('<div id="roBanner">Read-only annotated paper · To add notes, open this file at <a href="https://pairedx.com/app" target="_blank" rel="noopener">pairedx.com</a> · made with PairedX</div>');
@@ -4017,7 +3933,7 @@ async function boot() {
     openSettings, wireTextDragging,
     openPdfFile, openFiles, current: () => state.docs.find(d => d.id === state.ui.activeDoc && !d.trashed), bytes: loadDocBytes, notes: notesJSONForExport, toast,
     shareHTML: exportSelfContainedHTML,
-    didSave() { save(); renderTree(); flashSaved(); },
+    didSave() { save(); renderTree(); },
   });
   if (pdfOk) prepareDocumentText(bootDoc, 1200);
 }

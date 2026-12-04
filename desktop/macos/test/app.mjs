@@ -40,7 +40,7 @@ async function launch(test) {
     const page = await app.firstWindow();
     page.setDefaultTimeout(20000);
     page.on('pageerror', err => console.error('Reader error:', err.message));
-    await page.waitForFunction(() => document.getElementById('btnSaveNotes')?.title === 'Save PDF');
+    await page.waitForFunction(() => document.getElementById('btnSavePdf')?.title.startsWith('Save the PDF with your notes'));
     await page.waitForFunction(() => document.getElementById('pageTotal').textContent === '/ 16');
     try { await test(app, page); }
     catch (error) { await page.screenshot({ path: path.join(fixture, 'failure.png') }).catch(() => {}); throw error; }
@@ -203,8 +203,8 @@ async function read(app, page) {
   await page.locator('#notesList .card.k-shot').click();
   await page.locator('.card.sel img[src^="data:image/"]').first().waitFor();
   const before = await documents.readDocument(await fs.readFile(renamed));
-  await page.locator('#btnSaveNotes').click();
-  await page.waitForFunction(() => document.querySelector('#btnSaveNotes')?.classList.contains('saved'));
+  await page.locator('#btnSavePdf').dispatchEvent('click');
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved Renamed paper.pdf' }).waitFor();
   const after = await documents.readDocument(await fs.readFile(renamed));
   assert.equal(after.documentId, before.documentId);
   assert.deepEqual(after.annotations.map(a => a.id), before.annotations.map(a => a.id));
@@ -261,7 +261,7 @@ async function sharedHTML(app, page) {
   await chooseFiles(app, [pdf]);
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('srw_state_v1')).docs.some(d => d.name === 'Shared paper.pdf'));
   assert.equal(await page.locator('#notesList .card').count(), 2);
-  await page.locator('#btnSaveNotes').click();
+  await page.locator('#btnSavePdf').dispatchEvent('click');
   await page.locator('#toasts .toast').filter({ hasText: 'Saved Shared paper.pdf' }).waitFor();
   const saved = await documents.readDocument(await fs.readFile(pdf));
   assert.equal(saved.documentId, paper.documentId);

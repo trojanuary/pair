@@ -45,7 +45,6 @@
       }
       keyStatus = await files.storeKeys(changes);
     },
-    save: () => run(() => save()),
     settings(modal) {
       modal.querySelector('[data-pane="storage"]').textContent = 'Choose File → Save to keep the paper, notes, screenshots, and AI conversations in one PDF. File → Save As creates a copy.';
       modal.querySelector('.set-lead').textContent = 'Read and annotate offline. To use AI, add your own API key. Your Mac sends requests directly to the provider you choose.';
@@ -66,8 +65,6 @@
       savePdf.title = 'Save the PDF with your notes inside (⌘S)';
       savePdf.onclick = () => run(() => save());
       document.getElementById('btnShareHtml').onclick = () => run(shareHTML);
-      document.getElementById('btnSaveNotes').title = 'Save PDF';
-      document.getElementById('btnImportNotes')?.remove();
       files.onCommand((action, value) => run(async () => {
         if (action === 'settings') return reader.openSettings();
         if (action === 'error') return reader.toast(value, 'err');

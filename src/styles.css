@@ -198,7 +198,6 @@ svg{display:block}
   isolation:isolate;content-visibility:auto;overflow-clip-margin:24px}
 .pg>canvas{display:block}
 .icon-btn.active{background:var(--blue-weak);color:var(--blue)}
-.icon-btn.save-btn.saved{color:var(--green-600);background:var(--green-100)}
 #pageCanvas{display:block;background:#fff;box-shadow:0 6px 24px rgba(16,24,40,.14);border-radius:2px}
 .textLayer{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;
   opacity:1;line-height:1;z-index:2}
