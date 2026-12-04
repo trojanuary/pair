@@ -154,6 +154,14 @@ jobs:
           node test/app.mjs review
         env:
           PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX.app/Contents/MacOS/PairedX
+      - name: Check that PairedX never used the keychain, so macOS never asks for the login password
+        # The app is signed ad hoc, so after each update macOS would ask for the login password before
+        # PairedX could read its keychain item. Keys are kept in a private file instead (providers.cjs).
+        run: |
+          if security find-generic-password -s "PairedX Safe Storage" > /dev/null 2>&1; then
+            echo "::error::PairedX created a keychain item. People would be asked for their login password after updates."
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
