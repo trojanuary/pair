@@ -1342,50 +1342,48 @@ function initKeyboardInset() {
   apply();
 }
 
-/* ---------- pinch to zoom ---------- */
-// Browser pinch magnifies the whole UI — toolbar, drawers and all — and only rescales the canvas'
-// existing pixels, so text goes soft. Handle the gesture ourselves: preview it with a transform,
-// then re-render the PDF crisply at the new scale. Pinching out lands on fitZoom(), the view that
-// shows the whole page and every button, rather than some arbitrary scale in between.
-// `.rd-scroll` sets touch-action so the browser never claims the gesture.
-let pinch = null;
+/* ---------- pinch and wheel zoom ---------- */
+// Browser zoom magnifies the whole UI — toolbar, drawers and all — and only rescales the canvas'
+// existing pixels, so text goes soft. Handle the gestures ourselves: preview the zoom with a transform
+// around the pointer, then re-render the PDF crisply at the new scale with that spot held in place.
+// One gesture at a time, from any of:
+//   - two fingers on a touch screen (`.rd-scroll` sets touch-action so the browser never claims it);
+//   - a trackpad pinch, which Chrome, Firefox, Edge and the Mac app send as wheel events with ctrlKey,
+//     and Safari as gesture events;
+//   - Ctrl or ⌘ with a mouse wheel.
+// Pinching out on a touch screen lands on fitZoom(), the view that shows the whole page and every
+// button, rather than some arbitrary scale in between.
+let pinch = null, zoomBusy = false;
 const zoomLayer = () => (state.ui.continuous ? $('#contPages') : $('#pageWrap'));
 const fingerGap = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-function initPinch() {
-  const rd = $('#rdScroll'); if (!rd) return;
-
-  rd.addEventListener('touchstart', e => {
-    if (e.touches.length !== 2 || !pdfDoc) return;
-    const layer = zoomLayer(); if (!layer) return;
-    const t = [e.touches[0], e.touches[1]];
-    const cx = (t[0].clientX + t[1].clientX) / 2, cy = (t[0].clientY + t[1].clientY) / 2;
-    const hit = document.elementFromPoint(cx, cy);
-    const anchor = (hit && hit.closest && hit.closest('.pg')) || $('#pageWrap');
-    if (!anchor) return;
-    const ab = anchor.getBoundingClientRect(), lb = layer.getBoundingClientRect();
-    pinch = {
-      d0: fingerGap(t), z0: state.ui.zoom, k: 1, cx, cy, layer,
-      page: +anchor.dataset.page || state.ui.page,
-      fx: (cx - ab.left) / state.ui.zoom,   // focal point, in page units
-      fy: (cy - ab.top) / state.ui.zoom,
-    };
-    layer.style.transformOrigin = (cx - lb.left) + 'px ' + (cy - lb.top) + 'px';
-    layer.style.willChange = 'transform';
-  }, { passive: true });
-
-  rd.addEventListener('touchmove', e => {
-    if (!pinch || e.touches.length !== 2) return;
-    e.preventDefault();
-    pinch.k = clamp(fingerGap([e.touches[0], e.touches[1]]) / pinch.d0, 0.2, 5);
-    pinch.layer.style.transform = 'scale(' + pinch.k + ')';
-  }, { passive: false });
-
-  async function commit() {
-    const p = pinch; if (!p) return; pinch = null;
-    p.layer.style.transform = ''; p.layer.style.transformOrigin = ''; p.layer.style.willChange = '';
-    if (Math.abs(p.k - 1) < 0.06) return;   // a nudge while scrolling, not a pinch
-    let z = clamp(p.z0 * p.k, 0.5, 3);
-    if (p.k < 1) {
+function beginZoom(cx, cy) {
+  if (!pdfDoc || zoomBusy) return null;
+  const layer = zoomLayer(); if (!layer) return null;
+  const hit = document.elementFromPoint(cx, cy);
+  const anchor = (hit && hit.closest && hit.closest('.pg')) || $('#pageWrap');
+  if (!anchor) return null;
+  const ab = anchor.getBoundingClientRect(), lb = layer.getBoundingClientRect();
+  layer.style.transformOrigin = (cx - lb.left) + 'px ' + (cy - lb.top) + 'px';
+  layer.style.willChange = 'transform';
+  return pinch = {
+    z0: state.ui.zoom, k: 1, cx, cy, layer,
+    page: +anchor.dataset.page || state.ui.page,
+    fx: (cx - ab.left) / state.ui.zoom,   // focal point, in page units
+    fy: (cy - ab.top) / state.ui.zoom,
+  };
+}
+function previewZoom(k) {   // k: the scale relative to where the gesture started, kept within the zoom range
+  pinch.k = clamp(pinch.z0 * k, 0.5, 3) / pinch.z0;
+  pinch.layer.style.transform = 'scale(' + pinch.k + ')';
+}
+async function endZoom(fitOnZoomOut) {
+  const p = pinch; if (!p) return; pinch = null;
+  p.layer.style.transform = ''; p.layer.style.transformOrigin = ''; p.layer.style.willChange = '';
+  if (Math.abs(p.k - 1) < 0.06) return;   // a nudge while scrolling, not a zoom
+  zoomBusy = true;
+  try {
+    let z = p.z0 * p.k;
+    if (fitOnZoomOut && p.k < 1) {
       // Pinching out means "show me the whole page". Stop at fitZoom rather than shrinking the page
       // below the screen, and pull a near miss exactly onto it. Only when the reader was zoomed in
       // past fit — otherwise a pinch-out would zoom *in*, which is the opposite of the gesture.
@@ -1395,7 +1393,8 @@ function initPinch() {
     if (Math.abs(z - state.ui.zoom) < 0.005) return;
     state.ui.page = p.page; state.ui.zoom = z;
     await updateZoom();
-    // hold the pinched-on spot under the fingers across the re-render
+    // hold the zoomed-on spot under the fingers or pointer across the re-render
+    const rd = $('#rdScroll');
     const el2 = state.ui.continuous ? $(`#contPages .pg[data-page="${p.page}"]`) : $('#pageWrap');
     if (el2) {
       const b = el2.getBoundingClientRect();
@@ -1403,9 +1402,47 @@ function initPinch() {
       rd.scrollTop += (b.top + p.fy * z) - p.cy;
     }
     drawHighlights(); drawPins(); drawConnector();
-  }
-  rd.addEventListener('touchend', e => { if (pinch && e.touches.length < 2) commit(); }, { passive: true });
-  rd.addEventListener('touchcancel', () => { if (pinch) commit(); }, { passive: true });
+  } finally { zoomBusy = false; }
+}
+function initPinch() {
+  const rd = $('#rdScroll'); if (!rd) return;
+
+  let touching = false;
+  rd.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2 || pinch) return;
+    const t = [e.touches[0], e.touches[1]];
+    if (!beginZoom((t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2)) return;
+    pinch.d0 = fingerGap(t); touching = true;
+  }, { passive: true });
+  rd.addEventListener('touchmove', e => {
+    if (!touching || e.touches.length !== 2) return;
+    e.preventDefault();
+    previewZoom(fingerGap([e.touches[0], e.touches[1]]) / pinch.d0);
+  }, { passive: false });
+  const touchEnd = () => { touching = false; endZoom(true); };
+  rd.addEventListener('touchend', e => { if (touching && e.touches.length < 2) touchEnd(); }, { passive: true });
+  rd.addEventListener('touchcancel', () => { if (touching) touchEnd(); }, { passive: true });
+
+  // Trackpad pinch and Ctrl/⌘ + wheel. A wheel gesture has no end event: it ends when the wheel rests.
+  // Pinch steps are a few pixels each; a mouse wheel notch (about 100) counts as 25, a zoom of about 28%.
+  let wheelRest, gesturing = false;
+  rd.addEventListener('wheel', e => {
+    if (!(e.ctrlKey || e.metaKey) || !pdfDoc || touching || gesturing) return;
+    e.preventDefault();   // the browser's own zoom would magnify the whole page
+    if (!pinch && !beginZoom(e.clientX, e.clientY)) return;
+    const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1);
+    previewZoom(pinch.k * Math.exp(-clamp(pixels, -25, 25) / 100));
+    clearTimeout(wheelRest); wheelRest = setTimeout(() => endZoom(false), 200);
+  }, { passive: false });
+
+  // Safari's trackpad pinch. On an iPhone or iPad the touch handlers above already own the gesture.
+  rd.addEventListener('gesturestart', e => {
+    if (pinch || !pdfDoc) return;
+    e.preventDefault();
+    gesturing = !!beginZoom(e.clientX, e.clientY);
+  });
+  rd.addEventListener('gesturechange', e => { if (gesturing) { e.preventDefault(); previewZoom(e.scale); } });
+  rd.addEventListener('gestureend', e => { if (gesturing) { e.preventDefault(); gesturing = false; endZoom(false); } });
 }
 
 async function captureRegion(l, t, w, h) {

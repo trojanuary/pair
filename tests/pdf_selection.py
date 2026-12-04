@@ -235,6 +235,87 @@ def check_touch(browser, url):
         expect(page.locator("#notesList .card")).to_have_count(1)
 
 
+REVIEW_BOX = """() => {
+  const span = [...document.querySelectorAll('#contPages .pg[data-page="1"] .textLayer span')].find(s => s.textContent === 'REVIEW');
+  const r = span && span.getBoundingClientRect();
+  return r && { x: r.x + r.width / 2, y: r.y + r.height / 2, height: r.height };
+}"""
+
+# Chrome, Firefox and the Mac app report a trackpad pinch as wheel events with ctrlKey, a few pixels each.
+TRACKPAD_PINCH = """([x, y, steps, delta]) => {
+  const target = document.elementFromPoint(x, y); let prevented = 0;
+  for (let i = 0; i < steps; i++) {
+    const e = new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: delta, ctrlKey: true, bubbles: true, cancelable: true });
+    target.dispatchEvent(e); prevented += e.defaultPrevented;
+  }
+  return prevented;
+}"""
+
+# Safari reports a trackpad pinch as gesture events carrying the scale.
+SAFARI_PINCH = """([x, y, scale]) => {
+  const target = document.elementFromPoint(x, y);
+  for (const [type, s] of [['gesturestart', 1], ['gesturechange', scale], ['gestureend', scale]]) {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperties(e, { clientX: { value: x }, clientY: { value: y }, scale: { value: s } });
+    target.dispatchEvent(e);
+  }
+}"""
+
+
+def check_zoom(browser, url):
+    """Ctrl or ⌘ + wheel and trackpad pinches zoom the paper around the pointer, not the whole page."""
+    with browser.new_context(viewport={"width": 1460, "height": 940}) as context:
+        page = context.new_page()
+        open_paper(page, url)
+        level = lambda: int(page.locator("#zoomVal").inner_text().rstrip("%"))
+
+        def zoom(gesture, stays_under_pointer=True):
+            word, before = page.evaluate(REVIEW_BOX), level()
+            page.mouse.move(word["x"], word["y"])
+            gesture(word["x"], word["y"])
+            expect(page.locator("#zoomVal")).not_to_have_text(f"{before}%")
+            after = level()
+            # Drawn again at the new size, with the word that was under the pointer still under it, unless
+            # the reader is scrolled to an edge of the page and can't move further.
+            page.wait_for_function(f"""([x, y, height, under]) => {{
+              const r = ({REVIEW_BOX})(), rd = document.getElementById('rdScroll');
+              const held = (moved, scroll, end) => Math.abs(moved) < 6 || scroll <= 0 || scroll >= end - 1;
+              return !!r && Math.abs(r.height - height) < 2 && (!under ||
+                held(r.x - x, rd.scrollLeft, rd.scrollWidth - rd.clientWidth) && held(r.y - y, rd.scrollTop, rd.scrollHeight - rd.clientHeight));
+            }}""", arg=[word["x"], word["y"], word["height"] * after / before, stays_under_pointer])
+            return before, after
+
+        def wheel_notches(key, count=1):
+            def gesture(x, y):
+                page.keyboard.down(key)
+                for _ in range(count):
+                    page.mouse.wheel(0, -100)
+                page.keyboard.up(key)
+            return gesture
+
+        before, after = zoom(wheel_notches("Control"))
+        assert abs(after - before * 1.284) <= 2, (before, after)   # one notch zooms in about 28%
+        before, after = zoom(wheel_notches("Meta"))
+        assert abs(after - before * 1.284) <= 2, (before, after)
+
+        def trackpad_out(x, y):
+            assert page.evaluate(TRACKPAD_PINCH, [x, y, 10, 3]) == 10   # the browser never zooms the whole page
+        before, after = zoom(trackpad_out, stays_under_pointer=False)
+        assert abs(after - before * 0.741) <= 2, (before, after)
+
+        before, after = zoom(lambda x, y: page.evaluate(SAFARI_PINCH, [x, y, 1.5]))
+        assert abs(after - before * 1.5) <= 2, (before, after)
+
+        zoom(wheel_notches("Control", 8))
+        expect(page.locator("#zoomVal")).to_have_text("300%")
+
+        # Without Ctrl or ⌘ the wheel scrolls, as before.
+        top = page.locator("#rdScroll").evaluate("el => el.scrollTop")
+        page.mouse.wheel(0, 300)
+        page.wait_for_function("top => document.getElementById('rdScroll').scrollTop !== top", arg=top)
+        expect(page.locator("#zoomVal")).to_have_text("300%")
+
+
 def check_caret_fallbacks(browser, url):
     # Exercise the legacy WebKit caret API, then a browser exposing neither API.
     for legacy in (True, False):
@@ -305,6 +386,8 @@ def main():
                 print(f"{name} {browser.version} passed drag, reverse, save, reopen, double-click and rotated text", flush=True)
                 check_busy_page(browser, url)
                 print(f"{name} passed a late selection check during the next drag", flush=True)
+                check_zoom(browser, url)
+                print(f"{name} passed Ctrl and ⌘ wheel zoom and trackpad pinches, held under the pointer", flush=True)
                 if name in ("chromium", "webkit"):
                     check_touch(browser, url)
                     print(f"{name} passed touch input and the mobile highlight toolbar", flush=True)
