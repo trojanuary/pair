@@ -411,6 +411,14 @@ def check_zoom(browser, url):
         expect(page.locator("#zoomVal")).to_have_text("65%")
         at_center(lambda x, y: page.evaluate(NOTCH_DURING_REDRAW, [x, y]), "107%")   # 65% * 1.284 * 1.284
 
+        # A slow trackpad pinch, its small steps far enough apart to end up as separate gestures, zooms
+        # by every step: only two barely moving fingers on a touch screen count as no zoom at all.
+        def slow_pinch(x, y):
+            for _ in range(3):
+                page.evaluate(TRACKPAD_PINCH, [x, y, 1, -4])
+                page.wait_for_timeout(300)
+        at_center(slow_pinch, "121%")   # 107% * 1.041 * 1.041 * 1.041
+
 
 def check_caret_fallbacks(browser, url):
     # Exercise the legacy WebKit caret API, then a browser exposing neither API.

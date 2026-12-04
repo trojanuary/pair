@@ -1416,20 +1416,22 @@ function beginZoom(cx, cy) {
   };
 }
 // k: the scale relative to where the gesture started, shown within the zoom range. moved: how far the
-// fingers or wheel went, which decides whether it was a zoom at all, even when the range cuts k short.
+// fingers went, which decides whether a touch was a zoom at all, even when the range cuts k short.
 function previewZoom(k, moved = k) {
   pinch.moved = moved;
   pinch.k = clamp(pinch.z0 * k, 0.5, 3) / pinch.z0;
   pinch.layer.style.transform = 'scale(' + pinch.k + ')';
 }
-async function endZoom(fitOnZoomOut) {
+async function endZoom(touch) {
   const p = pinch; if (!p) return; pinch = null;
   const unscale = () => { p.layer.style.transform = ''; p.layer.style.transformOrigin = ''; p.layer.style.willChange = ''; };
-  if (Math.abs(p.moved - 1) < 0.06) return unscale();   // a nudge while scrolling, not a zoom
+  // Two fingers on a touch screen that barely moved were scrolling, not zooming. A trackpad pinch or
+  // Ctrl/⌘ + wheel always means to zoom, however small the step.
+  if (touch && Math.abs(p.moved - 1) < 0.06) return unscale();
   zoomBusy = true;
   try {
     let z = p.z0 * p.k;
-    if (fitOnZoomOut && p.k < 1) {
+    if (touch && p.k < 1) {
       // Pinching out means "show me the whole page". Stop at fitZoom rather than shrinking the page
       // below the screen, and pull a near miss exactly onto it. Only when the reader was zoomed in
       // past fit — otherwise a pinch-out would zoom *in*, which is the opposite of the gesture.
@@ -1488,7 +1490,7 @@ function initPinch() {
     if (!pinch && !beginZoom(e.clientX, e.clientY)) return;
     const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1);
     const step = Math.exp(-clamp(pixels, -25, 25) / 100);
-    previewZoom(pinch.k * step, pinch.moved * step);
+    previewZoom(pinch.k * step);
     clearTimeout(wheelRest); wheelRest = setTimeout(() => endZoom(false), 200);
   }, { passive: false });
 
