@@ -155,18 +155,17 @@ async function checkScrolling(page) {
 async function checkHTMLShare(app, page) {
   const file = path.join(fixture, 'Shared paper.html');
   const savedPDF = await fs.readFile(original);
+  assert.equal(await page.locator('#btnShareHtml').count(), 0, 'Share as HTML belongs in the File menu on the Mac');
   await app.evaluate(({ Menu, dialog }, destination) => {
-    const fileMenu = Menu.getApplicationMenu().items.find(item => item.label === 'File');
-    if (!fileMenu.submenu.items.some(item => item.label === 'Share as HTML…')) throw new Error('Missing Share as HTML menu item');
     const previous = dialog.showSaveDialog;
     dialog.showSaveDialog = async (_window, options) => {
       dialog.showSaveDialog = previous;
       if (options.defaultPath !== 'BERT.annotated.html') throw new Error('Unexpected HTML export name');
       return { canceled: false, filePath: destination };
     };
+    const fileMenu = Menu.getApplicationMenu().items.find(item => item.label === 'File');
+    fileMenu.submenu.items.find(item => item.label === 'Share as HTML…').click();
   }, file);
-  // The sidebar button the website has too. A small screen keeps the sidebar as a closed drawer.
-  await page.locator('#btnShareHtml').dispatchEvent('click');
   await page.locator('#toasts .toast').filter({ hasText: 'Saved Shared paper.html' }).waitFor();
   assert.deepEqual(await fs.readFile(original), savedPDF);
 

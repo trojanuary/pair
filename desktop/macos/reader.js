@@ -60,11 +60,11 @@
     start(api) {
       reader = api;
       reader.wireTextDragging(document.getElementById('rdScroll'));
-      // The same sidebar as the website, saving through the Mac's own dialogs.
+      // The website's sidebar, saving through the Mac's own dialogs. Share as HTML is in the File menu.
       const savePdf = document.getElementById('btnSavePdf');
       savePdf.title = 'Save the PDF with your notes inside (⌘S)';
       savePdf.onclick = () => run(() => save());
-      document.getElementById('btnShareHtml').onclick = () => run(shareHTML);
+      document.getElementById('btnShareHtml').remove();
       files.onCommand((action, value) => run(async () => {
         if (action === 'settings') return reader.openSettings();
         if (action === 'error') return reader.toast(value, 'err');
