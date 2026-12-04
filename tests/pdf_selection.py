@@ -266,6 +266,41 @@ SAFARI_PINCH = """([x, y, scale]) => {
 }"""
 
 
+# A slow trackpad pinch, one wheel step per frame, then the fingers lift. Every frame until the page is
+# drawn sharp again is recorded: whether page 1 shows nothing (an empty canvas), and how far the spot
+# that was under the pointer has moved from it, up or down.
+PINCH_FRAMES = """([x, y]) => new Promise(done => {
+  const canvas = () => document.querySelector('#contPages .pg[data-page="1"] canvas');
+  const start = canvas().getBoundingClientRect(), at = (y - start.top) / start.height;
+  const target = document.elementFromPoint(x, y), label = document.getElementById('zoomVal');
+  const before = label.textContent, frames = [];
+  let steps = 0, changed = 0;
+  const look = time => {
+    const c = canvas(), r = c.getBoundingClientRect();
+    const empty = !c.width || c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 0;
+    frames.push({ empty, off: Math.round(r.top + at * r.height - y) });
+    if (steps < 6) {
+      steps++;
+      target.dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: -4, ctrlKey: true, bubbles: true, cancelable: true }));
+    }
+    if (!changed && label.textContent !== before) changed = time;
+    if (changed && time - changed > 1500) done(frames); else requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+})"""
+
+
+# One Ctrl + wheel notch; when it ends and the pages start redrawing (the zoom label changes), a second
+# notch arrives at once, while they are still being drawn.
+NOTCH_DURING_REDRAW = """([x, y]) => new Promise(done => {
+  const label = document.getElementById('zoomVal');   // each notch goes to what is under the pointer then, as a real one does
+  const notch = () => document.elementFromPoint(x, y).dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true }));
+  new MutationObserver((_, watch) => { watch.disconnect(); notch(); done(); })
+    .observe(label, { childList: true, characterData: true, subtree: true });
+  notch();
+})"""
+
+
 # Two fingers on a touch screen, moving from one gap to another. Only where the browser can make touches:
 # WebKit on a Mac has Touch but refuses to construct one.
 TOUCH_PINCH = """([x, y, from, to]) => {
@@ -312,6 +347,16 @@ def check_zoom(browser, url):
                     page.mouse.wheel(0, 100 if down else -100)
                 page.keyboard.up(key)
             return gesture
+
+        # A pinch and its end are seamless: no frame shows an empty page, and the spot under the pointer
+        # stays there, also when the fingers lift and the sharp pages replace the preview.
+        word = page.evaluate(REVIEW_BOX)
+        page.mouse.move(word["x"], word["y"])
+        recorded = page.evaluate(PINCH_FRAMES, [word["x"], word["y"]])
+        assert level() > 115, level()
+        assert not any(f["empty"] for f in recorded), [f["empty"] for f in recorded]
+        assert max(abs(f["off"]) for f in recorded) <= 3, [f["off"] for f in recorded]
+        page.wait_for_function(f"""h => {{ const r = ({REVIEW_BOX})(); return !!r && r.height > h * 1.2; }}""", arg=word["height"])
 
         # In the grey margin beside the page, the same height on the page stays under the pointer.
         margin = reader.bounding_box()["x"] + 3
@@ -360,6 +405,19 @@ def check_zoom(browser, url):
         at_center(lambda x, y: page.evaluate(TOUCH_PINCH, [x, y, 100, 130]) or page.locator("#zoomIn").click(), "300%")
         at_center(wheel_notches("Control", 7, down=True), "52%")
         at_center(wheel_notches("Control", down=True), "50%")
+
+        # A notch that arrives while the pages are still redrawing from the last one counts too.
+        page.locator("#zoomIn").click()
+        expect(page.locator("#zoomVal")).to_have_text("65%")
+        at_center(lambda x, y: page.evaluate(NOTCH_DURING_REDRAW, [x, y]), "107%")   # 65% * 1.284 * 1.284
+
+        # A slow trackpad pinch, its small steps far enough apart to end up as separate gestures, zooms
+        # by every step: only two barely moving fingers on a touch screen count as no zoom at all.
+        def slow_pinch(x, y):
+            for _ in range(3):
+                page.evaluate(TRACKPAD_PINCH, [x, y, 1, -4])
+                page.wait_for_timeout(300)
+        at_center(slow_pinch, "121%")   # 107% * 1.041 * 1.041 * 1.041
 
 
 def check_caret_fallbacks(browser, url):
