@@ -1356,30 +1356,45 @@ function initKeyboardInset() {
 let pinch = null, zoomBusy = false;
 const zoomLayer = () => (state.ui.continuous ? $('#contPages') : $('#pageWrap'));
 const fingerGap = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+// The page the zoom holds in place: the one under the pointer, or in the continuous view, when the
+// pointer is in the margin or a gap between pages, the page nearest it.
+function zoomAnchor(cx, cy) {
+  if (!state.ui.continuous) return $('#pageWrap');
+  const hit = document.elementFromPoint(cx, cy)?.closest?.('.pg');
+  if (hit) return hit;
+  let nearest = null, best = Infinity;
+  for (const pg of $$('#contPages .pg')) {
+    const r = pg.getBoundingClientRect();
+    const away = cy < r.top ? r.top - cy : cy > r.bottom ? cy - r.bottom : 0;
+    if (away < best) { best = away; nearest = pg; }
+  }
+  return nearest;
+}
 function beginZoom(cx, cy) {
   if (!pdfDoc || zoomBusy) return null;
-  const layer = zoomLayer(); if (!layer) return null;
-  const hit = document.elementFromPoint(cx, cy);
-  const anchor = (hit && hit.closest && hit.closest('.pg')) || $('#pageWrap');
-  if (!anchor) return null;
+  const layer = zoomLayer(), anchor = zoomAnchor(cx, cy);
+  if (!layer || !anchor) return null;
   const ab = anchor.getBoundingClientRect(), lb = layer.getBoundingClientRect();
   layer.style.transformOrigin = (cx - lb.left) + 'px ' + (cy - lb.top) + 'px';
   layer.style.willChange = 'transform';
   return pinch = {
-    z0: state.ui.zoom, k: 1, cx, cy, layer,
+    z0: state.ui.zoom, k: 1, moved: 1, cx, cy, layer,
     page: +anchor.dataset.page || state.ui.page,
     fx: (cx - ab.left) / state.ui.zoom,   // focal point, in page units
     fy: (cy - ab.top) / state.ui.zoom,
   };
 }
-function previewZoom(k) {   // k: the scale relative to where the gesture started, kept within the zoom range
+// k: the scale relative to where the gesture started, shown within the zoom range. moved: how far the
+// fingers or wheel went, which decides whether it was a zoom at all, even when the range cuts k short.
+function previewZoom(k, moved = k) {
+  pinch.moved = moved;
   pinch.k = clamp(pinch.z0 * k, 0.5, 3) / pinch.z0;
   pinch.layer.style.transform = 'scale(' + pinch.k + ')';
 }
 async function endZoom(fitOnZoomOut) {
   const p = pinch; if (!p) return; pinch = null;
   p.layer.style.transform = ''; p.layer.style.transformOrigin = ''; p.layer.style.willChange = '';
-  if (Math.abs(p.k - 1) < 0.06) return;   // a nudge while scrolling, not a zoom
+  if (Math.abs(p.moved - 1) < 0.06) return;   // a nudge while scrolling, not a zoom
   zoomBusy = true;
   try {
     let z = p.z0 * p.k;
@@ -1431,7 +1446,8 @@ function initPinch() {
     e.preventDefault();   // the browser's own zoom would magnify the whole page
     if (!pinch && !beginZoom(e.clientX, e.clientY)) return;
     const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1);
-    previewZoom(pinch.k * Math.exp(-clamp(pixels, -25, 25) / 100));
+    const step = Math.exp(-clamp(pixels, -25, 25) / 100);
+    previewZoom(pinch.k * step, pinch.moved * step);
     clearTimeout(wheelRest); wheelRest = setTimeout(() => endZoom(false), 200);
   }, { passive: false });
 
