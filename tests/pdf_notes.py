@@ -480,6 +480,70 @@ def save_on_web(browser, url, base, sample_id):
     page.close()
 
 
+ANSWER = """Steps:
+1. First step
+   - detail a
+   - detail b
+     - deeper
+2. Second step
+
+3. Third step
+   continued line
+
+Then:
+4. Fourth step"""
+NOTE = """Shopping:
+- eggs
+  - brown
+- milk
+
+total_cost *maybe*"""
+
+# How a note's message renders: its lists, nested as markup, and the text around them.
+RENDERED = """text => {
+  const msg = [...document.querySelectorAll('.card.sel .msg')].find(m => m.textContent.includes(text));
+  if (!msg) return null;
+  const items = list => [...list.children].map(li => ({
+    text: [...li.childNodes].filter(n => !(n.nodeType === 1 && /^(UL|OL)$/.test(n.nodeName))).map(n => n.textContent).join('').trim(),
+    lists: [...li.children].filter(c => /^(UL|OL)$/.test(c.nodeName)).map(l => ({ tag: l.nodeName, start: l.getAttribute('start'), style: getComputedStyle(l).listStyleType, items: items(l) })),
+  }));
+  return { html: msg.innerHTML, top: [...msg.querySelectorAll(':scope > ul, :scope > ol')].map(l => ({ tag: l.nodeName, start: l.getAttribute('start'), items: items(l) })) };
+}"""
+
+
+def markdown_lists(browser, url, original):
+    """AI answers and the reader's own notes show lists nested by indenting, numbered on across sub-lists and blank lines."""
+    page = new_page(browser, url)
+    messages = [{"id": "m_note", "actor": "you", "type": "comment", "text": NOTE},
+                {"id": "m_answer", "actor": "openrouter", "type": "ai_answer", "text": ANSWER}]
+    notes = [{"id": "ann_lists", "page": 1, "rects": [{"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.03}], "selected_text": "Lists", "messages": messages}]
+    bundle = {"name": "Lists.pdf", "sha": hashlib.sha256(original).hexdigest(), "pdfB64": base64.b64encode(original).decode(), "notes": {"annotations": notes}}
+    html = "<!doctype html><script>window.__PAIR_BUNDLE__=" + json.dumps(bundle) + ";</script>"
+    page.locator("#fileInput").set_input_files({"name": "Lists.annotated.html", "mimeType": "text/html", "buffer": html.encode()})
+    page.locator("#notesList .card").filter(has_text="Shopping").first.click()
+    expect(page.locator(".card.sel .msg").filter(has_text="First step")).to_be_visible(timeout=15000)
+
+    answer = page.evaluate(RENDERED, "First step")
+    step = lambda text, lists=(): {"text": text, "lists": list(lists)}
+    assert answer["top"] == [
+        {"tag": "OL", "start": None, "items": [
+            step("First step", [{"tag": "UL", "start": None, "style": "disc", "items": [
+                step("detail a"),
+                step("detail b", [{"tag": "UL", "start": None, "style": "circle", "items": [step("deeper")]}])]}]),
+            step("Second step"),
+            step("Third stepcontinued line")]},   # the indented line goes on with its item
+        {"tag": "OL", "start": "4", "items": [step("Fourth step")]},   # numbered on after the paragraph
+    ], answer
+    assert "<p" in answer["html"].split("<ol")[0] and "Then:" in answer["html"], answer["html"]
+
+    note = page.evaluate(RENDERED, "Shopping")
+    assert note["top"] == [{"tag": "UL", "start": None, "items": [
+        step("eggs", [{"tag": "UL", "start": None, "style": "circle", "items": [step("brown")]}]),
+        step("milk")]}], note
+    assert note["html"].startswith("Shopping:<ul") and note["html"].endswith("</ul>total_cost *maybe*"), note["html"]   # no other formatting
+    page.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=["chromium", "firefox", "webkit", "all"], default="all")
@@ -511,6 +575,8 @@ def main():
                       "and kept a screenshot from the earlier preview", flush=True)
                 save_on_web(browser, url, base, sample_id)
                 print(f"{name} saved a PDF with notes that the Mac code and the website both open", flush=True)
+                markdown_lists(browser, url, original)
+                print(f"{name} showed nested lists in an AI answer and in the reader's own note", flush=True)
 
 
 if __name__ == "__main__":

@@ -2570,13 +2570,45 @@ function mdInline(s) {
     .replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\w)/g, '$1<i>$2</i>')
     .replace(/(^|[^_\w])_(?!\s)([^_\n]+?)(?<!\s)_(?!\w)/g, '$1<i>$2</i>'));
 }
+// Lists, nested by indenting: bullets and numbers at any depth, items that go on over indented lines,
+// and blank lines between items (AI answers often have them), which keep the list and its numbering.
+const MD_ITEM = /^(\s*)([-*+•]|\d+[.)])\s+(.*)$/;
+function mdList(lines, i, inline) {   // the list starting at lines[i]: [html, index of the line after it]
+  const out = [], open = [];   // the lists still open, innermost last
+  const close = () => out.push('</li></' + open.pop().tag + '>');
+  for (; i < lines.length; i++) {
+    const line = lines[i], item = line.match(MD_ITEM);
+    if (!line.trim()) {   // a blank line keeps the list only if it goes on after it
+      const next = lines[i + 1] || '';
+      if (MD_ITEM.test(next) || (next.trim() && /^\s/.test(next))) continue;
+      break;
+    }
+    if (!item) {
+      if (!/^\s/.test(line)) break;   // unindented text ends the list
+      out.push('<br>' + inline(line.trim()));   // an indented line goes on with the item above
+      continue;
+    }
+    const indent = item[1].replace(/\t/g, '    ').length, tag = /\d/.test(item[2]) ? 'ol' : 'ul';
+    while (open.length && open[open.length - 1].indent > indent) close();
+    if (open.length && open[open.length - 1].indent === indent && open[open.length - 1].tag !== tag) close();
+    if (open.length && open[open.length - 1].indent === indent) out.push('</li>');
+    else {   // a new list, inside the item above if there is one
+      const n = parseInt(item[2], 10), start = tag === 'ol' && n !== 1 ? ` start="${n}"` : '';
+      out.push(`<${tag} class="md-${tag}"${start}>`);
+      open.push({ indent, tag });
+    }
+    out.push('<li>' + inline(item[3]));
+  }
+  while (open.length) close();
+  return [out.join(''), i];
+}
 function mdLite(t) {
   // Block-aware markdown -> HTML: headers, tables, ordered/unordered lists, blockquotes, rules,
   // paragraphs, plus inline formatting. Input is escaped up front so it is XSS-safe.
   const lines = esc(t == null ? '' : String(t)).replace(/\r\n?/g, '\n').split('\n');
   const isSep = l => l.includes('|') && /^[\s|:\-]+$/.test(l) && l.includes('-');
   const cells = l => l.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(c => c.trim());
-  const isBlock = (l, nx) => /^#{1,6}\s+/.test(l) || /^\s*[-*+•]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l)
+  const isBlock = (l, nx) => /^#{1,6}\s+/.test(l) || MD_ITEM.test(l)
     || /^\s*>\s?/.test(l) || /^\s*([-*_])\1{2,}\s*$/.test(l) || (l.includes('|') && isSep(nx || ''));
   const out = []; let i = 0;
   while (i < lines.length) {
@@ -2593,8 +2625,7 @@ function mdLite(t) {
     if (h) { const lvl = h[1].length <= 1 ? 4 : h[1].length === 2 ? 5 : 6; out.push(`<h${lvl} class="md-h">${mdInline(h[2].trim())}</h${lvl}>`); i++; continue; }
     if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { out.push('<hr class="md-hr">'); i++; continue; }
     if (/^\s*>\s?/.test(line)) { const buf = []; while (i < lines.length && /^\s*>\s?/.test(lines[i])) { buf.push(mdInline(lines[i].replace(/^\s*>\s?/, ''))); i++; } out.push(`<blockquote class="md-q">${buf.join('<br>')}</blockquote>`); continue; }
-    if (/^\s*[-*+•]\s+/.test(line)) { const buf = []; while (i < lines.length && /^\s*[-*+•]\s+/.test(lines[i])) { buf.push(`<li>${mdInline(lines[i].replace(/^\s*[-*+•]\s+/, ''))}</li>`); i++; } out.push(`<ul class="md-ul">${buf.join('')}</ul>`); continue; }
-    if (/^\s*\d+[.)]\s+/.test(line)) { const buf = []; while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) { buf.push(`<li>${mdInline(lines[i].replace(/^\s*\d+[.)]\s+/, ''))}</li>`); i++; } out.push(`<ol class="md-ol">${buf.join('')}</ol>`); continue; }
+    if (MD_ITEM.test(line)) { const [html, next] = mdList(lines, i, mdInline); out.push(html); i = next; continue; }
     const buf = [];
     while (i < lines.length && lines[i].trim() && !isBlock(lines[i], lines[i + 1])) { buf.push(mdInline(lines[i])); i++; }
     out.push(`<p class="md-p">${buf.join('<br>')}</p>`);
@@ -2645,8 +2676,22 @@ function mdRich(t) { return richSegments(t, run => { const { s, store } = protec
 function commentHTML(t) {
   return richSegments(t, run => {
     const { s, store } = protectMath(run);
-    const html = markAIMention(esc(s)).replace(/\n/g, '<br>');
-    return restoreRich(html, store);
+    // The note as typed, line breaks kept, except that lines starting with a bullet or a number become a
+    // list, nested by indenting, as in most note apps. No other formatting: * and _ stay as typed.
+    const plain = l => markAIMention(esc(l));
+    const lines = s.split('\n'), parts = [];
+    let text = [];
+    const flush = () => { if (text.length) parts.push(text.join('<br>')); text = []; };
+    for (let i = 0; i < lines.length;) {
+      if (!MD_ITEM.test(lines[i])) { text.push(plain(lines[i++])); continue; }
+      while (text.length && !text[text.length - 1].trim()) text.pop();   // the list's margin is the gap
+      flush();
+      const [html, next] = mdList(lines, i, plain);
+      parts.push(html);
+      for (i = next; i < lines.length && !lines[i].trim(); i++);
+    }
+    flush();
+    return restoreRich(parts.join(''), store);
   });
 }
 // MathJax (tex-svg -> self-contained SVG, no font files) loads on demand, only when an
