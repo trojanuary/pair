@@ -152,6 +152,27 @@ async function checkScrolling(page) {
   await page.locator('#connectors path').first().waitFor({ state: 'attached' });
 }
 
+// The notes export is saved by the app itself: through the macOS print dialog its text became outlines.
+async function notesExport(app, page) {
+  const file = path.join(fixture, 'Exported notes.pdf');
+  await fs.rm(file, { force: true });
+  await page.locator('#btnExportPdf').dispatchEvent('click');
+  await page.waitForFunction(() => document.querySelector('#exSheet .ex-head h1')?.textContent.startsWith('BERT: Pre-training'));
+  await app.evaluate(({ dialog }, destination) => {
+    const previous = dialog.showSaveDialog;
+    dialog.showSaveDialog = async (_window, options) => {
+      dialog.showSaveDialog = previous;
+      if (!options.defaultPath.startsWith('BERT') || !options.defaultPath.endsWith(' - notes.pdf')) throw new Error('Unexpected notes file name ' + options.defaultPath);
+      return { canceled: false, filePath: destination };
+    };
+  }, file);
+  await page.locator('#exPdf').click();
+  await page.locator('#toasts .toast').filter({ hasText: 'Saved Exported notes.pdf' }).waitFor();
+  const pdf = await fs.readFile(file);
+  assert.ok((await PDFDocument.load(pdf)).getPageCount() >= 2);
+  assert.ok(pdf.includes('/Font'), 'the exported notes keep their text');
+}
+
 async function checkHTMLShare(app, page) {
   const file = path.join(fixture, 'Shared paper.html');
   const savedPDF = await fs.readFile(original);
@@ -440,7 +461,7 @@ if (!['write', 'read', 'both', 'web', 'review', 'external', 'updates', 'selectio
 if (['write', 'both', 'selection'].includes(phase)) await launch((app, page) => checkTextDragging(app, page, fixture, openFile));
 if (phase === 'write' || phase === 'both') await launch(write);
 if (phase === 'read' || phase === 'both') await launch(read);
-if (phase === 'web' || phase === 'both') { await launch(sharedHTML); await launch(webNotes); await launch(revisedHTML); await launch(batchImports); }
+if (phase === 'web' || phase === 'both') { await launch(sharedHTML); await launch(webNotes); await launch(revisedHTML); await launch(batchImports); await launch(notesExport); }
 if (phase === 'review') await launch((app, page) => review(app, page, { fixture, original, openFile }));
 if (phase === 'updates') await launch(checkPublishedUpdate);
 if (phase === 'external') await launch((app, page) => externalReview(app, page, { fixture, openFile }));

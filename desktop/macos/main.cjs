@@ -150,6 +150,19 @@ else {
       await replaceFile(filePath, html);
       return { status: 'saved', name: path.basename(filePath) };
     }));
+    // Chromium's own PDF of the export view, which keeps its text searchable (the print dialog outlines it).
+    handle('export-notes', (name, pageSize) => serialize(async () => {
+      const { canceled, filePath } = await dialog.showSaveDialog(window, {
+        title: 'Export notes', defaultPath: path.basename(name),
+        filters: [{ name: 'PDF', extensions: ['pdf'] }],
+        properties: ['showOverwriteConfirmation'],
+      });
+      if (canceled) return { status: 'cancelled' };
+      if (path.extname(filePath).toLowerCase() !== '.pdf') throw new Error('Choose a filename ending in .pdf.');
+      const pdf = await window.webContents.printToPDF({ pageSize: pageSize === 'A4' ? 'A4' : 'Letter', printBackground: true });
+      await replaceFile(filePath, pdf);
+      return { status: 'saved', name: path.basename(filePath) };
+    }));
     handle('provider-status', () => keys.status());
     handle('set-provider-keys', changes => serialize(() => keys.update(changes)));
     handle('ask-provider', (kind, request) => requestAI(kind, request, keys, fetch));

@@ -1025,11 +1025,21 @@ async function locateQuote(quote) {
   }
   return null;
 }
+// The heading a point on a page sits under: "2 Methods", "3.1. Results". A section number has a digit or two
+// per level, so postal codes and years ("85747 Garching", "2019 BERT") aren't headings, and neither are
+// mentions of figures or tables ("4 Figure").
+const NOT_HEADING = '(?:Fig|Figure|Figures|Table|Tables|Eq|Equation|Page)\\b';
 function sectionForIndex(pageText, idx) {
-  const re = /(\d+(?:\.\d+)*)\s+([A-Z][A-Za-z][A-Za-z \-]{2,48})/g; let m, best = null;
-  while ((m = re.exec(pageText))) { if (m.index <= idx && (!best || m.index > best.index)) best = { index: m.index, s: `${m[1]} ${m[2]}`.trim() }; }
+  const re = new RegExp('(\\d{1,2}(?:\\.\\d{1,2}){0,3})\\.?\\s+(?!' + NOT_HEADING + ')([A-Z][A-Za-z][A-Za-z \\-]{2,48})', 'g');
+  let m, best = null;
+  while ((m = re.exec(pageText))) {
+    const before = pageText[m.index - 1];
+    if ((!before || /\s/.test(before)) && m.index <= idx && (!best || m.index > best.index)) best = { index: m.index, s: `${m[1]} ${m[2]}` };
+  }
   return best ? best.s.replace(/\s{2,}/g, ' ').trim() : '';
 }
+// A note's section as saved, if it is a heading by the rule above (notes saved before it may hold "85747 Garching").
+const sectionOf = a => new RegExp('^\\d{1,2}(?:\\.\\d{1,2}){0,3} (?!' + NOT_HEADING + ')[A-Z]').test(a.section || '') ? a.section : '';
 
 // PDF.js draws the glyphs on canvas and positions separate text spans over them.
 // Between those spans a browser can return a caret several lines away from the
@@ -1936,7 +1946,7 @@ function retrievePassages(question, excludePage) {
 function chipsFor(a, opts) {
   const chips = [];
   chips.push(`Page ${a.page}`);   // chipRow() escapes each chip at render
-  if (a.section) chips.push(a.section.replace(/^(\d+(\.\d+)*)\s+/, m => 'Section ' + m.trim() + ' ').trim());
+  if (sectionOf(a)) chips.push(sectionOf(a).replace(/^(\d+(\.\d+)*)\s+/, m => 'Section ' + m.trim() + ' ').trim());
   if (a.source_type === 'screenshot') { chips.push('Used screenshot'); if (a.caption) chips.push('Used nearby caption'); }
   else if (a.source_type === 'free_comment') { chips.push('Page comment'); }
   else chips.push('Used highlighted text');
@@ -2039,7 +2049,7 @@ async function aiAgentStep(provider, model, messages, tools) {
 }
 function agentChips(a, used) {
   const chips = [`Page ${a.page}`];   // chipRow() escapes each chip at render
-  if (a.section) chips.push(a.section.replace(/^(\d+(\.\d+)*)\s+/, m => 'Section ' + m.trim() + ' ').trim());
+  if (sectionOf(a)) chips.push(sectionOf(a).replace(/^(\d+(\.\d+)*)\s+/, m => 'Section ' + m.trim() + ' ').trim());
   if (used.has('read_full_document')) chips.push('Read full paper');
   if (used.has('search_document')) chips.push('Searched document');
   if (used.has('read_page') || used.has('document_outline')) chips.push('Read related pages');
@@ -2401,7 +2411,7 @@ function msgCard(a, m, isFirst) {
   const editing = state.ui.editing === m.id;
   let body = '';
   if (isFirst) {
-    body += `<div class="q-src"><span class="qn">${esc(a.anchor)}</span>${srcLabel(a)} · Page ${esc(a.page)}${a.section ? ' · ' + esc(a.section) : ''}${a.resolved ? ' · <span class="resolved-flag">✓ Resolved</span>' : ''}</div>`;
+    body += `<div class="q-src"><span class="qn">${esc(a.anchor)}</span>${srcLabel(a)} · Page ${esc(a.page)}${sectionOf(a) ? ' · ' + esc(sectionOf(a)) : ''}${a.resolved ? ' · <span class="resolved-flag">✓ Resolved</span>' : ''}</div>`;
     if (a.source_type === 'screenshot' && a.screenshot) body += `<div class="shot-thumb"><img src="${safeImgSrc(a.screenshot)}"></div>`;
     else if (a.selected_text) body += quoteBlock(a.selected_text);
   }
@@ -2496,7 +2506,7 @@ function compactCard(a) {
       <div class="cc-main">
         ${previews}
         ${a.source_type === 'screenshot' && a.screenshot ? `<div class="shot-thumb"><img src="${safeImgSrc(a.screenshot)}"></div>` : ''}
-        <div class="loc-line">Page ${esc(a.page)}${a.section ? ' · ' + esc(a.section) : ''}${a.resolved ? ' · <span class="resolved-flag">✓ Resolved</span>' : ''}</div>
+        <div class="loc-line">Page ${esc(a.page)}${sectionOf(a) ? ' · ' + esc(sectionOf(a)) : ''}${a.resolved ? ' · <span class="resolved-flag">✓ Resolved</span>' : ''}</div>
       </div>
       <span class="cc-when">${when}</span>
     </div></div>`);
@@ -2515,7 +2525,7 @@ function annCard(a) {
   } else {
     headHtml = `<div class="card-h">${actorAvatar({ actor: 'you' })}<span class="who">${esc(state.settings.actorName || 'You')}</span><span class="when">${timeLabel(a.created_at)}</span>`
       + `<button class="mact collapse-btn" data-collapse="${a.id}" title="Collapse thread">${ICON_CHEVUP}</button><span class="macts"><button class="mact" data-copynote="${a.id}" title="Copy note">${ICON_COPY}</button><button class="mact" data-delnote="${a.id}" title="Delete note">${ICON_TRASH}</button></span></div>`;
-    firstBody = `<div class="q-src"><span class="qn">${esc(a.anchor)}</span>${srcLabel(a)} · Page ${esc(a.page)}${a.section ? ' · ' + esc(a.section) : ''}</div>`
+    firstBody = `<div class="q-src"><span class="qn">${esc(a.anchor)}</span>${srcLabel(a)} · Page ${esc(a.page)}${sectionOf(a) ? ' · ' + esc(sectionOf(a)) : ''}</div>`
       + (a.source_type === 'screenshot' && a.screenshot ? `<div class="shot-thumb"><img src="${safeImgSrc(a.screenshot)}"></div>` : (a.selected_text ? quoteBlock(a.selected_text) : ''));
   }
   let replies = '';
@@ -3532,65 +3542,124 @@ function openSettings(note) {
 }
 
 /* ---------- export view ---------- */
-const exState = { include: { comments: true, linked: true, ai: true, screenshots: true, visuals: true }, layout: 'detailed' };
+// The notes as a document to read: grouped by page, each numbered as on its pin. A note whose messages
+// have ticks exports only the ticked ones (the ticks choose what a note keeps); otherwise all of them.
+const exState = { include: { comments: true, linked: true, ai: true, screenshots: true, visuals: true }, size: 'Letter', title: '', words: new Set() };
 function openExport() {
   const root = $('#exportRoot'); root.classList.remove('hidden'); root.innerHTML = '';
   const view = el(`<div id="exportView">
     <div class="ex-top"><div class="ex-back" id="exBack">← Back to document</div>
-      <div style="display:flex;gap:10px"><button class="btn ghost" id="exPreview">Preview</button><button class="btn primary" id="exPdf">⭳ Export PDF</button></div></div>
+      <button class="btn primary" id="exPdf">⭳ Export PDF</button></div>
     <div class="ex-body">
       <div class="ex-opts">
-        <h1>Export annotations</h1><p class="sub">Create a clean PDF of comments, linked excerpts, AI replies, and screenshots.</p>
+        <h1>Export notes</h1><p class="sub">A PDF of your highlights, notes and AI answers, page by page. Ticked messages are the ones a note keeps.</p>
         <div class="lbl">Include</div>
         ${[
-          ['comments', 'Comments', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.3 7.3L4 20l.7-5.7A8 8 0 1 1 21 12z"/></svg>'],
-          ['linked', 'Linked text', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9.5 14.5l5-5M10 6l1-1a4 4 0 1 1 6 6l-1 1M14 18l-1 1a4 4 0 1 1-6-6l1-1"/></svg>'],
-          ['ai', 'AI responses', '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/></svg>'],
+          ['linked', 'Highlights and passages', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9.5 14.5l5-5M10 6l1-1a4 4 0 1 1 6 6l-1 1M14 18l-1 1a4 4 0 1 1-6-6l1-1"/></svg>'],
+          ['comments', 'Your notes and questions', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.3 7.3L4 20l.7-5.7A8 8 0 1 1 21 12z"/></svg>'],
+          ['ai', 'AI answers', '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/></svg>'],
           ['screenshots', 'Screenshots', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>'],
-          ['visuals', 'Visuals', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M20 20H3"/></svg>'],
+          ['visuals', 'Generated visuals', '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M20 20H3"/></svg>'],
         ].map(([k, lab, ic]) =>
           `<div class="ex-chk ${exState.include[k] ? 'on' : ''}" data-inc="${k}"><span class="box">✓</span><span class="ic">${ic}</span> ${lab}</div>`).join('')}
-        <div class="lbl">Layout</div>
-        <div class="lay">
-          <div class="opt ${exState.layout === 'detailed' ? 'on' : ''}" data-lay="detailed"><div><b>Detailed</b><small>Show excerpts, replies, and visuals.</small></div><span class="r"></span></div>
-          <div class="opt ${exState.layout === 'compact' ? 'on' : ''}" data-lay="compact"><div><b>Compact</b><small>Condensed view with minimal content.</small></div><span class="r"></span></div>
-        </div>
-        <div class="lbl">Page size</div><select class="field" style="width:100%"><option>A4</option><option>Letter</option></select>
-        <div class="lbl">Style</div><select style="width:100%"><option>Clean</option><option>Minimal</option></select>
+        <div class="lbl">Page size</div>
+        <select class="field" id="exSize" style="width:100%">${['Letter', 'A4'].map(z => `<option${z === exState.size ? ' selected' : ''}>${z}</option>`).join('')}</select>
       </div>
       <div class="ex-preview"><div class="ex-sheet" id="exSheet"></div></div>
     </div></div>`);
   root.appendChild(view);
-  $('#exBack').onclick = () => { root.classList.add('hidden'); root.innerHTML = ''; };
-  $('#exPreview').onclick = () => toast('Live preview shown on the right.');
-  $('#exPdf').onclick = () => window.print();
+  const pageSize = el('<style id="exPageSize"></style>'); document.head.appendChild(pageSize);
+  const setSize = () => { pageSize.textContent = `@page{size:${exState.size === 'A4' ? 'A4' : 'letter'}}`; };
+  const appTitle = document.title;
+  $('#exBack').onclick = () => { root.classList.add('hidden'); root.innerHTML = ''; pageSize.remove(); document.title = appTitle; };
+  // The Mac app saves the PDF itself: through the macOS print dialog the text would become outlines.
+  $('#exPdf').onclick = () => desktop?.exportNotes ? desktop.exportNotes(exState.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' - notes.pdf', exState.size) : window.print();
+  $('#exSize').onchange = e => { exState.size = e.target.value; setSize(); };
   $$('[data-inc]', view).forEach(c => c.onclick = () => { exState.include[c.dataset.inc] = !exState.include[c.dataset.inc]; c.classList.toggle('on'); buildSheet(); });
-  $$('[data-lay]', view).forEach(o => o.onclick = () => { exState.layout = o.dataset.lay; $$('[data-lay]', view).forEach(x => x.classList.remove('on')); o.classList.add('on'); buildSheet(); });
+  setSize();
+  exState.title = activeDoc().name.replace(/\.pdf$/i, ''); exState.words = new Set();
   buildSheet();
+  Promise.all([paperTitle(), paperWords()]).then(([title, words]) => {
+    exState.title = title; exState.words = words; document.title = title + ' — notes';   // also the saved PDF's name
+    buildSheet();
+  });
+}
+// The paper's own title, when its PDF carries one that reads like a title rather than a file name.
+async function paperTitle() {
+  const fallback = activeDoc().name.replace(/\.pdf$/i, '');
+  try {
+    const t = String((await pdfDoc.getMetadata()).info?.Title || '').replace(/\s+/g, ' ').trim();
+    return t.split(' ').length >= 3 && !/\.(pdf|docx?|tex)$|^(untitled|microsoft word)/i.test(t) ? t : fallback;
+  } catch (e) { return fallback; }
+}
+// Every word the paper uses, to tell a word split at a line end ("prob-\nlem") from one with a hyphen of its
+// own ("attribute-\nbased"). Long papers: only the pages that have notes.
+async function paperWords() {
+  const pages = numPages <= 80 ? Array.from({ length: numPages }, (_, i) => i + 1)
+    : [...new Set(state.annotations.filter(inActiveDoc).map(a => a.page))];
+  const words = new Set();
+  for (const p of pages) ((await ensureText(p)).toLowerCase().match(/[a-z]+/g) || []).forEach(w => words.add(w));
+  return words;
+}
+// Text as the PDF gave it has the paper's line breaks: join the lines. A word split at a line end is joined
+// when the paper has it whole ("problem"); before "and", "or", "to" or "nor" it keeps its hyphen and space
+// ("tube- or sheet-like"); otherwise it keeps its hyphen ("attribute-based").
+function flowText(t) {
+  return String(t || '')
+    .replace(/([A-Za-z]+)-\n\s*([A-Za-z]+)/g, (all, a, b) => exState.words.has((a + b).toLowerCase()) ? a + b
+      : /^(and|or|to|nor)$/i.test(b) ? a + '- ' + b : a + '-' + b)
+    .replace(/\s*\n\s*/g, ' ').replace(/ {2,}/g, ' ').trim();
+}
+function shortened(t, max = 240) {
+  if (t.length <= max) return t;
+  const cut = t.lastIndexOf(' ', max);
+  return t.slice(0, cut > max / 2 ? cut : max) + ' …';
+}
+// One note, chosen as its card in the notes sidebar chooses: a note with ticked messages keeps only those (and
+// its screenshot); otherwise its source (a highlight shown as is, a passage shortened to a few lines, or a
+// screenshot) with all its notes, yours and the AI's, under it.
+function exportNote(a, inc) {
+  const msgs = a.messages || [], ticked = msgs.filter(m => m.showOnCard);
+  const kept = ticked.length ? ticked : msgs;
+  const source = [], notes = [];
+  if (ticked.length && a.source_type !== 'screenshot') { /* only the ticked messages */ }
+  else if (a.source_type === 'screenshot') { if (inc.screenshots && a.screenshot) source.push(`<div class="ex-shot"><img src="${safeImgSrc(a.screenshot)}"></div>`); }
+  else if (inc.linked && a.selected_text) {
+    const text = flowText(a.selected_text), hl = a.hlColor === 'yellow';
+    source.push(`<blockquote class="ex-quote${hl ? ' hl' : ''}">${esc(hl ? text : shortened(text))}</blockquote>`);
+  }
+  kept.forEach(m => {
+    if (m.type === 'comment' && inc.comments && m.text) notes.push(`<div class="ex-own"><div class="ex-by">You</div>${commentHTML(m.text)}</div>`);
+    if (m.type === 'ai_answer' && inc.ai && !m.pending && !m.error && m.text) {
+      const web = (m.chips || []).some(c => /used web search/i.test(c));
+      notes.push(`<div class="ex-ai"><div class="ex-by">AI${web ? ' · used web search' : ''}</div><div class="msg">${mdRich(m.text)}</div></div>`);
+    }
+    if (m.type === 'generated_visual' && inc.visuals && !m.pending && m.image) {
+      notes.push(`<div class="ex-ai"><div class="ex-by">AI visual${m.approximation_note ? ' · approximate' : ''}</div><div class="ex-shot"><img src="${safeImgSrc(m.image)}"></div></div>`);
+    }
+  });
+  if (!source.length && !notes.length) return '';
+  const long = notes.length || (a.selected_text || '').length > 600;   // may run across a page break
+  return `<div class="ex-note${long ? ' long' : ''}"><span class="ex-num">${esc(a.anchor || '')}</span>`
+    + `<div>${source.join('')}${notes.length ? `<div class="ex-notes">${notes.join('')}</div>` : ''}</div></div>`;
 }
 function buildSheet() {
   const sheet = $('#exSheet'); if (!sheet) return;
-  const inc = exState.include, compact = exState.layout === 'compact';
-  let html = `<h2>${esc(activeDoc().name)}</h2><div class="dt">Exported on ${new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}</div>`;
+  const inc = exState.include;
   const anns = state.annotations.filter(inActiveDoc).sort((a, b) => a.page - b.page || a.anchor - b.anchor);
-  let n = 0;
+  const pages = new Map();
+  let count = 0;
   anns.forEach(a => {
-    const hasShot = a.source_type === 'screenshot';
-    if (hasShot && !inc.screenshots) return;
-    n++;
-    const left = [];
-    if (hasShot && inc.screenshots && a.screenshot) left.push(`<div class="ex-sub">Screenshot</div><div class="ex-shot"><img src="${safeImgSrc(a.screenshot)}"></div>`);
-    if (!hasShot && inc.linked && a.selected_text) left.push(`<div class="ex-sub">${a.hlColor === 'yellow' ? 'Highlight' : 'Linked text'}</div><div class="ex-quote ${a.hlColor === 'yellow' ? 'yellow' : ''}">${esc(a.selected_text)}</div>`);
-    const right = [];
-    a.messages.forEach(m => {
-      if (m.type === 'comment' && inc.comments) right.push(`<div class="ex-comment"><div class="card-h" style="padding:0;margin:2px 0 4px">${actorAvatar(m)}<span class="who">${esc(actorName(m))}</span><span class="when">${new Date(m.created_at).toLocaleDateString()} · ${timeLabel(m.created_at)}</span></div><div class="msg">${esc(m.text || '')}</div></div>`);
-      if (m.type === 'ai_answer' && inc.ai && !m.pending && !m.error) right.push(`<div class="ex-resp"><div class="ex-sub">AI response · ${esc(PROVIDER_LABEL[m.provider] || 'AI')}</div><div class="msg">${mdRich(m.text)}</div>${chipRow(m.chips)}</div>`);
-      if (m.type === 'generated_visual' && inc.visuals && !m.pending && m.image) right.push(`<div class="ex-resp"><div class="ex-sub">Generated visual</div><div class="ex-shot"><img src="${safeImgSrc(m.image)}"></div>${m.approximation_note ? `<div style="margin-top:6px"><span class="badge-appx">Approximate</span></div>` : ''}</div>`);
-    });
-    if (!left.length && !right.length) { n--; return; }
-    html += `<div class="ex-item ${compact ? 'compact' : ''}"><div class="ex-left"><div class="ex-loc"><span class="ex-num">${n}</span>Page ${esc(a.page)}${a.section ? ' · ' + esc(a.section) : ''}</div>${left.join('')}</div><div class="ex-right">${right.join('') || '<div class="ex-sub" style="color:#9CA3AF">—</div>'}</div></div>`;
+    const html = exportNote(a, inc); if (!html) return;
+    count++;
+    if (!pages.has(a.page)) pages.set(a.page, []);
+    pages.get(a.page).push(html);
   });
-  if (n === 0) html += `<div class="empty">Nothing selected to export. Toggle include options or add notes.</div>`;
+  const date = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  let html = `<header class="ex-head"><h1>${esc(exState.title)}</h1>`
+    + `<div class="ex-meta">${esc(activeDoc().name)} · ${count} note${count === 1 ? '' : 's'} · Exported ${date}</div></header>`;
+  pages.forEach((notes, page) => { html += `<section class="ex-page"><h2>Page ${esc(page)}</h2>${notes.join('')}</section>`; });
+  if (!count) html += `<div class="empty">Nothing selected to export. Turn on an Include option, or add notes.</div>`;
   sheet.innerHTML = html;
   scheduleTypeset();
 }
