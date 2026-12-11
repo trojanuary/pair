@@ -53,7 +53,7 @@ This is the reference table the rest of the document verifies. Run every check i
 | `visualViewport` | `app.js:963 initKeyboardInset()` | yes | yes | yes | yes | yes | yes | `--kb` stays `0px` |
 | CSS `:has()` | `styles.css:592` | yes | yes | 121+ | yes | yes | yes | tools bar does not dim behind #selPop |
 | `env(safe-area-inset-*)` | `styles.css:579-595` | 0 | 0 | 0 | 0 | real | 0 | resolves to 0px |
-| `window.print()` | `app.js:2876` | yes | yes | yes | yes | yes | yes | none |
+| `window.print()` | `app.js:3576` | yes | yes | yes | yes | yes | yes | none |
 
 \* = private/incognito or blocked-storage caveats, covered in section 6.
 
@@ -1062,28 +1062,29 @@ This is the reference table the rest of the document verifies. Run every check i
 ## 12. Print and PDF export
 
 ### XB-098 - Export PDF opens the engine's print dialog
-**P0** * Functional * `src/app.js:2876 openExport()`, `src/styles.css:431-451`
+**P0** * Functional * `src/app.js:3576 openExport()`, `src/styles.css:615-631`
 
 - **Pre:** A document with 5+ notes including a screenshot and an AI answer; Chrome, Edge, Firefox, Safari macOS.
 - **Steps:**
   1. Click the PDF icon in the notes header (title "Export annotations to PDF").
   2. Click "⭳ Export PDF".
   3. Inspect every page of the print preview.
-- **Expect:** The app chrome (`#app`, the export top bar, the options rail, connectors, toasts) is hidden; only the sheet prints, starting with the document title and "Exported on <date>", and it flows across **multiple pages** with no item split mid-card (`break-inside:avoid`).
-- **Watch:** Safari printing only one page — the tell of `position:fixed` surviving into print; the block sets `#exportView{position:static}` for exactly this reason.
+  4. Cancel, switch Page size between Letter and A4, and preview again.
+- **Expect:** The app chrome (`#app`, the export top bar, the options rail, connectors, toasts) is hidden; only the sheet prints, starting with the paper's title and the "<file name> · N notes · Exported <date>" line, with the notes under "Page N" headings. It flows across **multiple pages**; a short note is never split (`break-inside:avoid`), while a note with notes under it may continue on the next page. In Chromium the paper follows the Page size select (`@page{size}`).
+- **Watch:** Safari printing only one page — the tell of `position:fixed` surviving into print; the block sets `#exportView{position:static}` for exactly this reason. Record per engine whether the preview follows the Page size select or the dialog's own paper setting.
 
 ### XB-099 - Print colour fidelity
-**P1** * Visual * `src/styles.css:435`
+**P1** * Visual * `src/styles.css:619`
 
-- **Pre:** As XB-098, with at least one yellow highlight note and one AI answer with chips.
+- **Pre:** As XB-098, with at least one yellow highlight note, one blue linked-text note and one AI answer.
 - **Steps:**
-  1. In the print preview, check whether the yellow quote background, the blue linked-text quote and the provenance chips keep their fills.
+  1. In the print preview, check whether the yellow bar beside the highlight, the teal bar beside the linked text, and the violet bar and "AI" label of the answer keep their colours.
   2. Repeat with "Background graphics" off in the print options.
-- **Expect:** With default options the coloured backgrounds print (both `-webkit-print-color-adjust` and `print-color-adjust` are set to `exact`). With backgrounds explicitly disabled by the user, text must still be legible — no white-on-white.
-- **Watch:** Firefox dropping the fills, which would make the highlight/linked-text distinction invisible in the exported PDF.
+- **Expect:** With default options the bars and labels print in colour (both `-webkit-print-color-adjust` and `print-color-adjust` are set to `exact`). With background graphics explicitly disabled by the user, all text must still be legible.
+- **Watch:** An engine printing every bar in the same grey, which would make the highlight/passage distinction invisible in the exported PDF.
 
 ### XB-100 - iOS print flow
-**P2** * Functional * `src/app.js:2876 openExport()` * iOS only
+**P2** * Functional * `src/app.js:3576 openExport()` * iOS only
 
 - **Pre:** iPhone/iPad Safari with notes.
 - **Steps:**
@@ -1092,7 +1093,7 @@ This is the reference table the rest of the document verifies. Run every check i
 - **Watch:** The options rail eating the whole 390px viewport so the preview and the "⭳ Export PDF" button cannot be reached.
 
 ### XB-101 - Printing while math is still typesetting
-**P2** * Edge * `src/app.js:2905 buildSheet()`, `src/app.js:2078 scheduleTypeset()`
+**P2** * Edge * `src/app.js:3664 buildSheet()`, `src/app.js:2743 scheduleTypeset()`
 
 - **Pre:** Notes containing LaTeX; a cold load so MathJax has not been fetched yet.
 - **Steps:**
@@ -1174,8 +1175,8 @@ This is the reference table the rest of the document verifies. Run every check i
 | `exportSelfContainedHTML()` src/app.js:2553 | XB-015, XB-045, XB-046 |
 | `openSettings()` storage pane src/app.js:2789-2822 | XB-029, XB-030, XB-102 |
 | `exportPrompts()` src/app.js:2734 | XB-047 |
-| `openExport()` / `window.print()` src/app.js:2846, 2876 | XB-098, XB-099, XB-100 |
-| `buildSheet()` src/app.js:2881 | XB-101 |
+| `openExport()` / `window.print()` src/app.js:3548, 3576 | XB-098, XB-099, XB-100 |
+| `buildSheet()` src/app.js:3646 | XB-101 |
 | `initPanelResize()` src/app.js:3221 | XB-096 |
 | `initBundleState()` src/app.js:3283 / `applyReadOnly()` src/app.js:3294 | XB-040, XB-060, XB-104 |
 | `boot()` src/app.js:3303 | XB-002 - XB-009, XB-048, XB-075 |

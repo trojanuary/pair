@@ -70,7 +70,7 @@ Everything in §2 that still applies, plus:
 - [ ] Text selection still produces correctly positioned rects — including **after OCR** rebuilds the text layer.
 - [ ] **Touch**: pinch-zoom, tap-select, drag-capture and long-press still behave on a real iOS device (not just a simulator).
 - [ ] The **on-screen keyboard** still does not cover the composer; drawer chrome still folds away while replying.
-- [ ] **Print / export-to-PDF** output still looks right (`@media print`, `src/styles.css:431`).
+- [ ] **Print / export-to-PDF** output still looks right (`@media print`, `src/styles.css:615`), in a browser and in PairedX for Mac (which saves the PDF itself).
 - [ ] No control lost its **`title`** attribute — several icon-only buttons rely on it as their only accessible name.
 - [ ] Focus states remain **visible** and modals still trap and restore focus.
 - [ ] Nothing depends on colour alone to convey state.

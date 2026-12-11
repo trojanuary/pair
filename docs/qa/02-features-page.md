@@ -934,15 +934,15 @@
 - **Watch:** A non-PairedX `.html` must fail gracefully with `"“<file>” isn’t a PairedX shared paper."` - not a blank reader.
 
 ### FEAT-087 - CLAIM: export a clean annotations PDF
-**P1** * Regression * `features.html:231-232` vs `src/app.js:2846 openExport()`, `2881 buildSheet()`
+**P1** * Regression * `features.html:231-232` vs `src/app.js:3548 openExport()`, `3646 buildSheet()`
 
 - **Pre:** `/app` with several notes of mixed types.
 - **Steps:**
   1. Click the PDF button in the notes header (title `"Export annotations to PDF"`).
-  2. Toggle the include options and both layouts, watching the preview.
+  2. Toggle the include options, watching the preview, and switch Page size.
   3. Click `"⭳ Export PDF"`.
-- **Expect:** Screen titled `"Export annotations"` with sub `"Create a clean PDF of comments, linked excerpts, AI replies, and screenshots."`; `"Include"` toggles `"Comments"`, `"Linked text"`, `"AI responses"`, `"Screenshots"`, `"Visuals"`; `"Layout"` options `"Detailed"` / `"Compact"`; `"Page size"` A4/Letter; `"Style"` Clean/Minimal; a `"← Back to document"` link. Export opens the browser print dialog. With everything unchecked the preview shows `"Nothing selected to export. Toggle include options or add notes."`
-- **Watch:** "Page size" and "Style" selects are inert in the current build - they do not change the preview. If the features page ever claims configurable page size, that becomes an over-promise. Also `"Preview"` only toasts `"Live preview shown on the right."`
+- **Expect:** Screen titled `"Export notes"` with sub `"A PDF of your highlights, notes and AI answers, page by page. Ticked messages are the ones a note keeps."`; `"Include"` toggles `"Highlights and passages"`, `"Your notes and questions"`, `"AI answers"`, `"Screenshots"`, `"Generated visuals"`; `"Page size"` Letter/A4; a `"← Back to document"` link. The preview is the paper's title over the notes grouped by page. Export opens the browser print dialog (in the Mac app, a save dialog). With everything unchecked the preview shows `"Nothing selected to export. Turn on an Include option, or add notes."`
+- **Watch:** The claim holds — the export is a clean document of the notes. The section's illustration, `docs/screenshots/feat-export-pdf.jpg` (alt `"The Export notes screen with include options and a live preview"`), shows the current screen: "Export notes", the Include switches, Page size and the notes grouped by page. A screenshot with "Export annotations", Layout cards or a "Preview" button is out of date.
 
 ---
 
@@ -1465,7 +1465,7 @@
 | `src/app.js:2553 exportSelfContainedHTML()` / `3294 applyReadOnly()` | FEAT-084, FEAT-085 |
 | `src/app.js:2676 PROMPT_KEYS` / `2690 TOOL_KEYS` / `2717 templatesPaneHTML()` | FEAT-094, FEAT-095, FEAT-096 |
 | `src/app.js:2760 openSettings()` | FEAT-089, FEAT-092, FEAT-098, FEAT-117 |
-| `src/app.js:2846 openExport()` / `2881 buildSheet()` | FEAT-087 |
+| `src/app.js:3548 openExport()` / `3646 buildSheet()` | FEAT-087 |
 | `src/app.js:2937 openFind()` / `3124` Ctrl/Cmd-F | FEAT-046, FEAT-105 |
 | `src/app.js:3221 initPanelResize()` / `3060-3063` panel toggles | FEAT-105 |
 | `src/app.js:3303 boot()` | FEAT-120 |

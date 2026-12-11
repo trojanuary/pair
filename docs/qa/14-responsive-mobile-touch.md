@@ -1064,23 +1064,23 @@ Where a check says "phone", use a real device if you can. The `@media (max-width
 - **Watch:** The stepper is built from inline styles with a fixed 27px badge and a 14px gap; long step text ("Open **Settings → General**") must wrap, not push the box wider. If the buttons wrap onto two rows, the box has overflowed.
 
 ### RESP-103 - The export view at phone widths
-**P1** * Visual * `src/styles.css:399-400`, `src/styles.css:414-416`
+**P1** * Visual * `src/styles.css:585-586`, `src/styles.css:594-597`
 
 - **Pre:** 390px, several notes on the active document.
 - **Steps:**
   1. Tap the PDF button (`title="Export annotations to PDF"`) in the notes header.
-  2. Try to read the preview sheet and toggle an option in the left rail.
-- **Expect:** A documented result — `.ex-body` is `grid-template-columns:300px 1fr` with **no** media query, so at 390px the options rail takes 300px and the preview gets ~90px. What must hold: both columns scroll independently (`overflow:auto`), every option checkbox and layout radio is reachable, the "back" control works, and the page body itself never scrolls horizontally.
-- **Watch:** `.ex-item` is a `1fr 1fr` grid inside a ~90px preview column; text will be one or two characters per line. Judge whether the export view is usable enough to ship on a phone or should be filed as a gap — either way, record what you observed.
+  2. Try to read the preview sheet, toggle an Include row in the left rail and change Page size.
+- **Expect:** A documented result — `.ex-body` is `grid-template-columns:300px 1fr` with **no** media query, so at 390px the options rail takes 300px and the preview gets ~90px. What must hold: both columns scroll independently (`overflow:auto`), all five Include rows and the Page size select are reachable, the "back" control works, and the page body itself never scrolls horizontally.
+- **Watch:** Inside a ~90px preview column the sheet's own 44px side padding and each note's 26px number column leave almost no width; text will be one or two characters per line. Judge whether the export view is usable enough to ship on a phone or should be filed as a gap — either way, record what you observed.
 
 ### RESP-104 - Printing from a phone browser
-**P1** * Visual * `src/styles.css:431-451`
+**P1** * Visual * `src/styles.css:615-631`
 
 - **Pre:** 390px, export view open with several notes.
 - **Steps:**
   1. Trigger the browser's print / "Share → Print" and inspect the preview.
-- **Expect:** `#app`, `.ex-top`, `.ex-opts`, `#connectors` and `#toasts` are all `display:none`. `html, body` become `overflow:visible !important; height:auto !important`, overriding the app's `overflow:clip`, so the full sheet paginates instead of printing one clipped screen. `.ex-sheet` drops its shadow, border and max-width and prints at 9.5px. Highlight, quote and chip backgrounds are preserved (`print-color-adjust:exact`).
-- **Watch:** The `!important` on `overflow`/`height` is load-bearing — `html,body{height:100%;overflow:clip}` at `src/styles.css:18` would otherwise clip every page after the first to a single screen. `.ex-item{break-inside:avoid}` must keep a note and its quote on one page.
+- **Expect:** `#app`, `.ex-top`, `.ex-opts`, `#connectors` and `#toasts` are all `display:none`. `html, body` become `overflow:visible !important; height:auto !important`, overriding the app's `overflow:clip`, so the full sheet paginates instead of printing one clipped screen. `.ex-sheet` drops its shadow, border, padding and max-width and prints at 10pt, on the paper chosen under Page size. The coloured bars beside passages and AI answers keep their colour (`print-color-adjust:exact`).
+- **Watch:** The `!important` on `overflow`/`height` is load-bearing — `html,body{height:100%;overflow:clip}` at `src/styles.css:55` would otherwise clip every page after the first to a single screen. `.ex-note{break-inside:avoid}` must keep a short note (a passage with nothing under it) on one page; a note with notes under it may continue on the next.
 
 ### RESP-105 - A shared read-only file on a phone
 **P1** * Edge * `src/styles.css:677-680`, `src/app.js:3294 applyReadOnly()`
@@ -1101,7 +1101,7 @@ Where a check says "phone", use a real device if you can. The `@media (max-width
 | `@media (max-width:1100px)` src/styles.css:538 | RESP-001, RESP-002, RESP-003, RESP-004, RESP-090, RESP-097 |
 | `@media (max-width:820px)` src/styles.css:544-608 | RESP-005, RESP-006, RESP-007, RESP-026, RESP-028, RESP-029, RESP-030, RESP-091, RESP-092 |
 | `@media (max-width:560px)` src/styles.css:609-612 | RESP-008, RESP-009, RESP-038, RESP-039, RESP-040, RESP-041 |
-| `@media print` src/styles.css:431-451 | RESP-104 |
+| `@media print` src/styles.css:615-631 | RESP-104 |
 | `#scrim` src/styles.css:32, 555-557 | RESP-006, RESP-018, RESP-019, RESP-033, RESP-077 |
 | drawer transforms src/styles.css:548-553 | RESP-006, RESP-014, RESP-015, RESP-016, RESP-020, RESP-021, RESP-025, RESP-092 |
 | `.tools` bottom bar src/styles.css:579-582 | RESP-026, RESP-027, RESP-031, RESP-032, RESP-033, RESP-034, RESP-088 |

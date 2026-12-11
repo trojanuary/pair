@@ -35,6 +35,10 @@
   }
   window.PairedXMac = {
     open: files.open, drop: files.drop, requestAI: files.requestAI,
+    exportNotes: (name, pageSize) => run(async () => {
+      const result = await files.exportNotes(name, pageSize);
+      if (result.status === 'saved') reader.toast('Saved ' + result.name);
+    }),
     async loadKeys() { keyStatus = await files.providerStatus(); },
     hasKey(provider) { return !!keyStatus[provider]; },
     async saveSettings(modal) {

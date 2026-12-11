@@ -1109,15 +1109,15 @@ Run these with `curl` against `vercel dev` (`http://localhost:3000`) or producti
 - **Watch:** The Home message quotes the button label `Open PDF or bundle` with curly quotes — it must match the actual button text in `app.html:21`. If the button is ever relabelled, this string has to change with it, and nothing enforces that.
 
 ### ERR-107 - The export sheet and the find bar report emptiness, not failure
-**P1** * Copy * `src/app.js:2903 buildSheet()` / `src/app.js:2962,2972 findRun()`
+**P1** * Copy * `src/app.js:3662 buildSheet()` / `src/app.js:2962,2972 findRun()`
 
-- **Pre:** A document with only screenshot notes.
+- **Pre:** A document whose only notes are screenshots with nothing written under them.
 - **Steps:**
   1. Notes header → the PDF icon (`Export annotations to PDF`) → untick **Screenshots** in the Include list.
   2. Back to the document. Open the find bar (Cmd/Ctrl+F) and search for `zzzqqq`.
   3. Trigger the empty reader (ERR-014), then open the find bar and search for anything.
-- **Expect:** 1 → the preview sheet shows `Nothing selected to export. Toggle include options or add notes.` — it names both fixes. 2 → the find bar count reads `No results`. 3 → also `No results` (the `!pdfDoc` guard at `src/app.js:2962`), never a hang on `Searching…`.
-- **Watch:** Step 3's message is technically wrong — there is no document, not zero results — but it is harmless. What must not happen is `Searching…` left permanently in the count, which means `findRun` threw. Also confirm `⭳ Export PDF` on an empty sheet opens the print dialog with a blank page rather than throwing.
+- **Expect:** 1 → the preview sheet shows `Nothing selected to export. Turn on an Include option, or add notes.` — it names both fixes. 2 → the find bar count reads `No results`. 3 → also `No results` (the `!pdfDoc` guard at `src/app.js:2962`), never a hang on `Searching…`.
+- **Watch:** Step 3's message is technically wrong — there is no document, not zero results — but it is harmless. What must not happen is `Searching…` left permanently in the count, which means `findRun` threw. Also confirm `⭳ Export PDF` on an empty sheet opens the print dialog with only the header and that message rather than throwing. A screenshot note with a comment under it is not empty — it keeps its comment when Screenshots is off.
 
 ---
 
@@ -1219,7 +1219,7 @@ Run these with `curl` against `vercel dev` (`http://localhost:3000`) or producti
 | `clearActiveNotes()` src/app.js:2634 | ERR-006, ERR-105, ERR-109 |
 | `exportPrompts()` src/app.js:2734 / `importPrompts()` src/app.js:2746 | ERR-061, ERR-062 |
 | `openSettings()` src/app.js:2760 | ERR-071, ERR-072 |
-| `buildSheet()` empty branch src/app.js:2903 | ERR-107 |
+| `buildSheet()` empty branch src/app.js:3662 | ERR-107 |
 | `findRun()` src/app.js:2956-2972 | ERR-094, ERR-107 |
 | `wire()` `commitPage` src/app.js:3089 | ERR-103 |
 | `wire()` file input + drop catches src/app.js:3068, 3081 | ERR-008, ERR-031 |

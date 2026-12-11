@@ -926,15 +926,15 @@ All timing targets below are **guidance for a 2020-or-newer laptop on a warm cac
 - **Watch:** The tip is gated on `localStorage`, so in a private window it can reappear each visit. Also confirm a 57 MB blob download actually completes in Safari — large `Blob` + `URL.createObjectURL` downloads are the weak spot; the URL is revoked after 4 s.
 
 ### PERF-087 - Export-to-PDF sheet with hundreds of notes
-**P1** * Perf * `src/app.js:2881 buildSheet()`, `src/app.js:2876 openExport()`
+**P1** * Perf * `src/app.js:3646 buildSheet()`, `src/app.js:3548 openExport()`, `src/app.js:3597 paperWords()`
 
-- **Pre:** ~500 notes on the active document.
+- **Pre:** ~500 notes on the active document; repeat once on BIG-PDF (more than 80 pages) with notes on only a few pages.
 - **Steps:**
   1. Click the PDF button in the notes header ("Export annotations to PDF").
-  2. Time the preview sheet appearing; toggle "Screenshots" off and on.
+  2. Time the preview sheet appearing, and the second build that follows it; toggle "Screenshots" off and on.
   3. Click "⭳ Export PDF" to trigger `window.print()`.
-- **Expect:** The preview builds one `.ex-item` per included note in a single `innerHTML` assignment, then calls `scheduleTypeset()`. Guidance: under **~2 s** for 500 notes. The print dialog opens with the print stylesheet applied (`@media print` at `src/styles.css:431`).
-- **Watch:** Every include-toggle rebuilds the entire sheet **and** re-typesets all math. With 500 notes containing math, toggling a checkbox can hang for seconds. Also confirm the browser can actually paginate a several-hundred-page print job without running out of memory.
+- **Expect:** The preview builds one `.ex-note` per included note, grouped under `Page N` sections, in a single `innerHTML` assignment, then calls `scheduleTypeset()`. It builds immediately, then a second time when the paper's title and words have been read (`paperWords()` reads the text of every page of a paper of up to 80 pages; beyond 80 pages, only the pages that have notes). Guidance: both builds under **~2 s** for 500 notes, and on BIG-PDF the second build does not wait for every page's text. The print dialog opens with the print stylesheet applied (`@media print` at `src/styles.css:615`).
+- **Watch:** Every include-toggle rebuilds the entire sheet **and** re-typesets all math. With 500 notes containing math, toggling a checkbox can hang for seconds. On an 80-page paper with a cold text cache, the second build can take noticeably longer than the first. Also confirm the browser can actually paginate a several-hundred-page print job without running out of memory.
 
 ### PERF-088 - Synced notes JSON size and time
 **P1** * Perf * `src/app.js:2352 writeNotesToFolder()`, `src/app.js:2271 docNotesJSON()` * Chromium only
@@ -1131,7 +1131,7 @@ All timing targets below are **guidance for a 2020-or-newer laptop on a warm cac
 | `notesJSONForExport()` src/app.js:2540-2547 | PERF-089 |
 | `exportSelfContainedHTML()` src/app.js:2553-2601 | PERF-082, PERF-083, PERF-084, PERF-100 |
 | `docNotesJSON()` src/app.js:2271 | PERF-088 |
-| `openExport()` / `buildSheet()` src/app.js:2846-2906 | PERF-087 |
+| `openExport()` / `paperWords()` / `buildSheet()` src/app.js:3548-3665 | PERF-087 |
 | `findRun()` / `findGoto()` / `findMarkPage()` src/app.js:2956-3006 | PERF-077, PERF-078, PERF-079, PERF-080, PERF-081 |
 | `wire()` scroll + search listeners src/app.js:3154-3176 | PERF-022, PERF-036, PERF-045, PERF-081 |
 | `updateZoom()` src/app.js:3179 | PERF-023, PERF-024, PERF-033 |

@@ -7,7 +7,7 @@
 | **ID prefix** | ANN |
 | **Scope** | Toolbar tools (Cursor/Select, Highlight, Comment, Screenshot region); the `#selPop` popover (Highlight / Note / ✦ Ask AI); creation of `text`, `free_comment`, `screenshot` and `doc` annotations; the capture mask + capture bar + cancel path; normalised `rects` anchoring with `prefix`/`suffix`/`section` context; `.hl-rect` overlays; numbered `.pin` markers; the SVG connector to the notes panel; note renumbering by reading order. |
 | **Primary code** | `src/app.js:804-1229`, `src/app.js:3097-3122` (tool wiring + `placeComment`), `src/app.js:3127-3150` (selection listeners), `app.html:60-65,78-83,119-125`, `src/styles.css:101-158,579-592` |
-| **Checks** | 129 |
+| **Checks** | 130 |
 
 **Standing pre-conditions** (assume for every check unless overridden): a desktop Chromium browser at a window width > 820 px, the app served from the site root (`/app.html`), the bundled sample document **"BERT — Devlin et al. 2019 (NAACL).pdf"** open with its 12 seeded notes, both side panels expanded, single-page mode unless the check says continuous. "Fresh profile" means `localStorage` key `srw_state_v1` cleared and the page reloaded.
 
@@ -15,7 +15,7 @@
 - [1. Toolbar & tool switching](#1-toolbar--tool-switching) - 14 checks
 - [2. Text-selection popover](#2-text-selection-popover) - 17 checks
 - [3. Creating highlights](#3-creating-highlights) - 11 checks
-- [4. Note & Ask AI from the popover](#4-note--ask-ai-from-the-popover) - 11 checks
+- [4. Note & Ask AI from the popover](#4-note--ask-ai-from-the-popover) - 12 checks
 - [5. Comment tool](#5-comment-tool) - 11 checks
 - [6. Screenshot: the capture mask, the drag & the cancel path](#6-screenshot-the-capture-mask-the-drag--the-cancel-path) - 15 checks
 - [7. Screenshot: the captured note & its metadata](#7-screenshot-the-captured-note--its-metadata) - 13 checks
@@ -480,13 +480,13 @@ The automated regression generates its own PDF and runs locally. With Python Pla
 - **Watch:** Run ANN-045 and ANN-046 back to back: the *only* difference is which popover button was used. If both behave identically, `askNextId` is broken in one direction or the other.
 
 ### ANN-047 - Card header/location line for a linked-text note
-**P1** * Copy * `src/app.js:1799 msgCard()`, `src/app.js:1728 srcLabel()`
+**P1** * Copy * `src/app.js:2414 msgCard()`, `src/app.js:2343 srcLabel()`, `src/app.js:1032 sectionForIndex()`
 
-- **Pre:** A note created from a selection on page 1 of the sample.
+- **Pre:** Two notes created from selections on page 1 of the sample: one in the abstract, one in the first paragraph under "1 Introduction".
 - **Steps:**
-  1. Read the grey line directly under the card header.
-- **Expect:** A small blue circle with the note's number, then **"Linked text · Page 1 · 4171 BERT"** (the section string comes from `sectionForIndex()`; for other pages it is that page's nearest preceding numbered heading, or omitted entirely when none is found).
-- **Watch:** The separator is a middle dot with spaces (` · `), not a hyphen.
+  1. Read the grey line directly under each card header.
+- **Expect:** A small blue circle with the note's number, then **"Linked text · Page 1"** for the abstract note — nothing above it on page 1 is a section heading (the proceedings page number "4171" before the title is not one). The Introduction note reads **"Linked text · Page 1 · 1 Introduction …"** (the section string comes from `sectionForIndex()`: the nearest numbered heading above the selection, or nothing when there is none).
+- **Watch:** The separator is a middle dot with spaces (` · `), not a hyphen, and no dangling ` · ` follows `Page 1` when there is no section.
 
 ### ANN-048 - Quoted text matches the selection exactly
 **P1** * Functional * `src/app.js:1801 msgCard()`
@@ -533,6 +533,18 @@ The automated regression generates its own PDF and runs locally. With Python Pla
   2. Watch the notes panel as it slides in.
 - **Expect:** The panel opens, and ~210 ms later (after the 0.18 s slide) the new card is re-centred in the list and the connector line is drawn. No visible "card jumps twice" flicker beyond that single settle.
 - **Watch:** At ≤ 820 px `setPanel()` also force-closes the **left** drawer - confirm the library drawer closes rather than stacking.
+
+### ANN-130 - Postal codes, years and figure mentions are not section headings
+**P1** * Functional * `src/app.js:1028-1040 sectionForIndex()`, `src/app.js:1240 onTextSelect()`
+
+- **Pre:** A paper whose first page has an affiliation with a postal code above the abstract (e.g. "85747 Garching, Germany"), a line that starts with a year and a capitalised word (e.g. "2019 BERT …"), a number followed by "Figure" or "Table" in running text (e.g. "… Section 4 Figure 3 shows …"), and numbered headings in the forms `2 Related Work` and `1. Introduction`.
+- **Steps:**
+  1. Make a Note on a sentence of the abstract (below the postal code).
+  2. Make a Note on a sentence just after the year line and one just after the figure mention, on pages with no numbered heading above them.
+  3. Make a Note under `1. Introduction` and one under `2 Related Work`; for a deeper heading, one under a `3.1.2 …` heading.
+  4. Read each card's location line, and each `section` in `srw_state_v1`.
+- **Expect:** Steps 1-2: no section — `"Linked text · Page N"`, `section` `""`. Step 3: `"… · 1 Introduction …"` (the full stop after the number is dropped), `"… · 2 Related Work …"`, `"… · 3.1.2 …"`. A heading counts only when its number has one or two digits per level (`2`, `3.1`, `3.1.2`), is preceded by whitespace or starts the text, and is followed by a capitalised word that is not Fig, Figure, Figures, Table, Tables, Eq, Equation or Page.
+- **Watch:** A five-digit postal code must not match through its last one or two digits (`47 Garching`): the digit before them rules it out. The rule still accepts a figure number followed by a capitalised word ("Figure 2 The model …" gives `2 The model …`) — only the listed words are excluded. The captured text also runs on past the heading into the first words of the paragraph (up to about 50 characters); both are existing behaviour, not failures of this check.
 
 ---
 
@@ -809,13 +821,14 @@ The automated regression generates its own PDF and runs locally. With Python Pla
 - **Watch:** The regex scans the **whole page's** text, not the neighbourhood of the box, so any capture on a page containing "Figure 1:" inherits that caption. Known behaviour - verify the chip **"Used nearby caption"** is absent on a page with no `Figure N:` text at all.
 
 ### ANN-084 - Section on a screenshot note comes from the top of the page
-**P2** * Functional * `src/app.js:804 sectionForIndex()`, `src/app.js:1074 captureRegion()`
+**P2** * Functional * `src/app.js:1032 sectionForIndex()`, `src/app.js:1517 captureRegion()`
 
 - **Pre:** Sample document, page 3.
 - **Steps:**
   1. Capture a region and read the card's location line.
-- **Expect:** **"Screenshot · Page 3 · 4173 BERT BERT E"** - byte-identical to the bundled sample's screenshot note, because `sectionForIndex(text, 0)` can only match a heading starting at character 0 of the page text.
-- **Watch:** On pages whose text does not start with a `<number> <Capitalised words>` pattern the section is empty and the line is just **"Screenshot · Page N"**. Both outcomes are correct; a section string from the middle of the page is not.
+  2. Read the new annotation's `section` in `srw_state_v1`.
+- **Expect:** **"Screenshot · Page 3"** with `section` `""` — the same line the bundled sample's screenshot note (note 6) shows. `sectionForIndex(text, 0)` can only match a heading at character 0 of the page text, and page 3's text starts with the proceedings page number `4173`, which has more than two digits and so is not a section number.
+- **Watch:** Only a page whose text starts with a numbered heading ("3 BERT …", "2.1 Unsupervised …") gives a screenshot a section. A section string from the middle of the page is a bug.
 
 ### ANN-085 - Capture resolution follows the rendered canvas
 **P1** * Functional * `src/app.js:1066-1069 captureRegion()`
@@ -1202,14 +1215,14 @@ The automated regression generates its own PDF and runs locally. With Python Pla
   1. Read the notes list.
 - **Expect:** Centred, faint text on two lines: **"No notes yet."** then **"Select text or capture a figure in the document to create a source-linked note."** (With a filter active instead: **"No notes match this filter."**; with a search term: **"No notes match “<term>”."** using curly quotes.)
 
-### ANN-128 - Highlight colour drives the exported label
-**P2** * Regression * `src/app.js:2893 buildSheet()`
+### ANN-128 - Highlight colour decides how the export shows the passage
+**P2** * Regression * `src/app.js:3627-3630 exportNote()`
 
-- **Pre:** One note created via **"Highlight"** (yellow) and one via **"Note"** (blue) on the same page.
+- **Pre:** On the same page, one note created via **"Highlight"** (yellow) and one via **"Note"** (blue), each over a whole paragraph (more than 240 characters), with nothing ticked on either.
 - **Steps:**
-  1. Open the export view via the **⋯** button (**"Export annotations"**) and read the left column of both items.
-- **Expect:** The yellow one is labelled **"Highlight"** with a yellow-tinted quote block; the blue one is labelled **"Linked text"** with a plain quote block. A screenshot note is labelled **"Screenshot"** and shows its image.
-- **Watch:** This is the only place the `hlColor` distinction is surfaced outside the reader - if Note and Highlight ever write the same `hlColor`, the export silently mislabels one of them.
+  1. Open the export view with the PDF icon in the notes header (title **"Export annotations to PDF"**) and compare the two passages.
+- **Expect:** The yellow one shows its full text beside a yellow (amber) bar; the blue one has a teal bar and is shortened to about 240 characters, ending ` …`. Neither carries a label. A screenshot note shows its image, also unlabelled.
+- **Watch:** This is the only place the `hlColor` distinction is surfaced outside the reader - if Note and Highlight ever write the same `hlColor`, the export silently shortens a highlight or prints a whole paragraph of a passage.
 
 ---
 
@@ -1237,7 +1250,7 @@ The automated regression generates its own PDF and runs locally. With Python Pla
 | `followNoteBottom()` src/app.js:1201 | ANN-120 (re-render position stability) |
 | `selectAnnotation()` src/app.js:1208 | ANN-035, ANN-042, ANN-044, ANN-105, ANN-106 |
 | `autoTag()` src/app.js:1222 | ANN-088 |
-| `sectionForIndex()` src/app.js:804 | ANN-047, ANN-049, ANN-084, ANN-091 |
+| `sectionForIndex()` src/app.js:1032 | ANN-047, ANN-049, ANN-084, ANN-091, ANN-130 |
 | `placeComment()` src/app.js:3104 + `#rdScroll` click src/app.js:3113 | ANN-053, ANN-054, ANN-055, ANN-056, ANN-057, ANN-058, ANN-059, ANN-060, ANN-061, ANN-063, ANN-100 |
 | Selection listeners src/app.js:3127-3150 | ANN-015, ANN-025, ANN-028, ANN-030 |
 | `#toolCursor` / `#toolHi` / `#toolComment` / `#toolShot` app.html:61-64 | ANN-001 - ANN-011, ANN-013 |
@@ -1276,7 +1289,7 @@ The automated regression generates its own PDF and runs locally. With Python Pla
 | `initPanelResize()` src/app.js:3221 | ANN-116 |
 | `submitToNote()` / `routeAndAct()` askNextId src/app.js:1622, 1637 | ANN-045, ANN-046 |
 | `askAboutDocument()` + "Ask about this document…" src/app.js:1669, 3165 | ANN-099 |
-| `buildSheet()` "Highlight" / "Linked text" / "Screenshot" src/app.js:2893 | ANN-128 |
+| `exportNote()` highlight vs. passage src/app.js:3627-3630 | ANN-128 |
 | `showEmptyReader()` src/app.js:3197 | ANN-014 |
 | `applyOcrLayer()` interaction with anchors src/app.js:482 | ANN-098 |
 | `itemRect()` src/app.js:3023, `rectsForQuote()` src/app.js:3029, `locateQuote()` src/app.js:795 | none - see below |
@@ -1291,6 +1304,6 @@ The automated regression generates its own PDF and runs locally. With Python Pla
 - **AI answering, routing, streaming, agent traces and generated visuals** - only the create-side handoff (`askNextId`) is checked here (ANN-045, ANN-046).
 - **Notes list filtering, sorting, search, tag editing, "Show on card", copy and edit flows** - separate notes-panel document; touched only where a tool creates the state they display.
 - **OCR detection, the OCR banner and its progress/cancel copy** - separate document; only its effect on selection anchoring is checked (ANN-098).
-- **Export view options, PDF print layout and "Share as HTML" bundling** - separate export document; only the `hlColor` label mapping is spot-checked (ANN-128).
+- **Export view options, PDF print layout and "Share as HTML" bundling** - separate export document; only how `hlColor` changes the exported passage is spot-checked (ANN-128).
 - **Library, document switching, drag-and-drop opening, folder sync and the File System Access paths (`showSaveFilePicker` / `showDirectoryPicker`)** - separate storage document. No Chromium-only API is used by any tool in this document; the browser-specific risks here are pointer/selection behaviour on iOS Safari (ANN-028, ANN-072) and `:has()` support in older Firefox (ANN-012).
 - **Find-in-document highlighting (`.search-hit`, `mark.sh`)** - a different overlay mechanism that shares the text layer; covered in the search document.

@@ -544,6 +544,64 @@ def markdown_lists(browser, url, original):
     page.close()
 
 
+# The export as a reader sees it: the title, the page headings, and per note what it shows.
+EXPORTED = """() => ({
+  title: document.querySelector('#exSheet .ex-head h1').textContent,
+  meta: document.querySelector('#exSheet .ex-meta').textContent,
+  pages: [...document.querySelectorAll('#exSheet .ex-page h2')].map(h => h.textContent),
+  notes: [...document.querySelectorAll('#exSheet .ex-note')].map(n => ({
+    num: n.querySelector('.ex-num').textContent,
+    quote: n.querySelector('.ex-quote')?.textContent || null,
+    highlight: !!n.querySelector('.ex-quote.hl'),
+    yours: [...n.querySelectorAll('.ex-own')].map(o => o.textContent),
+    ai: [...n.querySelectorAll('.ex-ai')].map(o => o.textContent),
+  })),
+})"""
+
+
+def notes_export(browser, url, original):
+    """Exported notes keep what each note's card keeps, read as a document page by page."""
+    page = new_page(browser, url)
+    passage = ("Second paper on energy transport. " * 12).strip()
+    question = {"id": "m_q", "actor": "you", "type": "comment", "text": "What does this cover?"}
+    answer = {"id": "m_a", "actor": "openrouter", "type": "ai_answer", "text": "- Energy transport\n  - in two papers"}
+    notes = [
+        # A highlight, as is: words split at a line end are joined when the paper has them whole.
+        {"id": "ann_hl", "anchor": 1, "page": 1, "hlColor": "yellow", "section": "85747 Garching", "messages": [],
+         "selected_text": "Second paper on energy trans-\nport, acoustic-\nwaves, tube-\nor sheet-like."},
+        # Nothing ticked: the passage, shortened, with every note under it.
+        {"id": "ann_all", "anchor": 2, "page": 1, "hlColor": "text", "section": "2 Methods", "selected_text": passage,
+         "messages": [{"id": "m_note", "actor": "you", "type": "comment", "text": "My own note"}, dict(answer, id="m_a2")]},
+        # The AI answer ticked: only that, as on the note's card.
+        {"id": "ann_ticked", "anchor": 3, "page": 2, "hlColor": "text", "selected_text": "First paper on acoustic waves.",
+         "messages": [question, dict(answer, showOnCard=True)]},
+    ]
+    for n in notes:
+        n.update(source_type="text", rects=[{"x": 0.1, "y": 0.1 * n["anchor"], "w": 0.3, "h": 0.03}])
+    bundle = {"name": "Export proof.pdf", "sha": hashlib.sha256(original).hexdigest(), "pdfB64": base64.b64encode(original).decode(), "notes": {"annotations": notes}}
+    html = "<!doctype html><script>window.__PAIR_BUNDLE__=" + json.dumps(bundle) + ";</script>"
+    page.locator("#fileInput").set_input_files({"name": "Export proof.annotated.html", "mimeType": "text/html", "buffer": html.encode()})
+    expect(page.locator("#notesList .card")).to_have_count(3, timeout=15000)
+    # An old section label that is not a heading is no longer shown; a real one still is.
+    expect(page.locator("#notesList .card").filter(has_text="acoustic").locator(".loc-line")).to_have_text("Page 1")
+    expect(page.locator("#notesList .card").filter(has_text="My own note").locator(".loc-line")).to_have_text("Page 1 · 2 Methods")
+
+    page.locator("#btnExportPdf").click()
+    expect(page.locator("#exSheet .ex-note")).to_have_count(3)
+    page.wait_for_function("() => !document.querySelector('#exSheet .ex-quote')?.textContent.includes('trans-')")   # the paper's words are read
+    sheet = page.evaluate(EXPORTED)
+    assert sheet["title"] == "Export proof" and sheet["meta"].startswith("Export proof.pdf · 3 notes · Exported "), sheet
+    assert sheet["pages"] == ["Page 1", "Page 2"], sheet["pages"]
+    hl, everything, ticked = sheet["notes"]
+    assert hl == {"num": "1", "quote": "Second paper on energy transport, acoustic-waves, tube- or sheet-like.", "highlight": True,
+                  "yours": [], "ai": []}, hl
+    assert everything["quote"].endswith(" …") and len(everything["quote"]) < 260 and not everything["highlight"], everything
+    assert everything["yours"] == ["YouMy own note"] and everything["ai"] == ["AIEnergy transportin two papers"], everything
+    assert ticked == {"num": "3", "quote": None, "highlight": False, "yours": [], "ai": ["AIEnergy transportin two papers"]}, ticked
+    assert not page.locator("[data-lay]").count(), "one layout only"
+    page.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=["chromium", "firefox", "webkit", "all"], default="all")
@@ -577,6 +635,8 @@ def main():
                 print(f"{name} saved a PDF with notes that the Mac code and the website both open", flush=True)
                 markdown_lists(browser, url, original)
                 print(f"{name} showed nested lists in an AI answer and in the reader's own note", flush=True)
+                notes_export(browser, url, original)
+                print(f"{name} exported notes page by page, each keeping what its card keeps", flush=True)
 
 
 if __name__ == "__main__":

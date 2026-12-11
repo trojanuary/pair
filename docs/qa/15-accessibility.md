@@ -6,7 +6,7 @@
 |---|---|
 | **ID prefix** | A11Y |
 | **Scope** | Keyboard operability, focus management, focus visibility, semantics and accessible names, live regions, colour and contrast, motion, zoom and text scaling — across `index.html`, `features.html` and the whole app. |
-| **Primary code** | `app.html` (full file), `src/styles.css`, `src/app.js:2084 render()`, `src/app.js:2176 confirmDialog()`, `src/app.js:2231 openPopover()`, `src/app.js:2460 maybeShowSaveAsTip()`, `src/app.js:2760 openSettings()`, `src/app.js:2846 openExport()`, `src/app.js:2937 openFind()`, `src/app.js:3058 wire()`, `index.html:204-209`, `index.html:381-402` |
+| **Primary code** | `app.html` (full file), `src/styles.css`, `src/app.js:2084 render()`, `src/app.js:2176 confirmDialog()`, `src/app.js:2231 openPopover()`, `src/app.js:2460 maybeShowSaveAsTip()`, `src/app.js:2760 openSettings()`, `src/app.js:3548 openExport()`, `src/app.js:2937 openFind()`, `src/app.js:3058 wire()`, `index.html:204-209`, `index.html:381-402` |
 | **Checks** | 107 |
 
 **How to run this document.** You need three modes of operation, and most checks require more than one:
@@ -147,7 +147,7 @@
 - **Pre:** features page + screen reader (or DevTools: `$$('img').filter(i=>!i.alt)`).
 - **Steps:**
   1. Enumerate every `<img>` and read its `alt`.
-- **Expect:** thirteen images, none with an empty or missing `alt`. Spot-check the exact strings: "The PairedX workspace", "The reader toolbar: select, highlight, comment, screenshot tools", "A connector line joining a note to its highlighted passage on the page", "An AI answer with rendered content and a provenance panel", "The agent trace showing each tool call the AI made", "A note built from a captured figure, with an AI answer about it", "A collapsed card showing the full AI answer, tagged AI", "The library sidebar with documents and star/trash actions", "The Export annotations screen with include options and a live preview", "Settings — AI & Tools: providers, models, and keys", "Settings — Templates: editable system prompts and tool descriptions", "Settings — Storage: browser-only notes with optional folder sync".
+- **Expect:** thirteen images, none with an empty or missing `alt`. Spot-check the exact strings: "The PairedX workspace", "The reader toolbar: select, highlight, comment, screenshot tools", "A connector line joining a note to its highlighted passage on the page", "An AI answer with rendered content and a provenance panel", "The agent trace showing each tool call the AI made", "A note built from a captured figure, with an AI answer about it", "A collapsed card showing the full AI answer, tagged AI", "The library sidebar with documents and star/trash actions", "The Export notes screen with include options and a live preview", "Settings — AI & Tools: providers, models, and keys", "Settings — Templates: editable system prompts and tool descriptions", "Settings — Storage: browser-only notes with optional folder sync".
 - **Watch:** the hero `alt="The PairedX workspace"` is thin for an image carrying five numbered callouts — verify the `.legend` text below it (`features.html:141-147`) is real text in the DOM, since it is what actually explains dots 1–5.
 
 ### A11Y-012 - The numbered callout dots do not create nonsense screen-reader output
@@ -202,7 +202,7 @@
   1. List headings on the default view.
   2. Open Settings (gear) and list again.
   3. Close Settings, open the annotations export (the PDF icon in the notes header) and list again.
-- **Expect:** the default view exposes exactly one heading — `h2` "Notes" — with no `h1` anywhere. Settings adds `h3` "Settings". The export view adds `h1` "Export annotations". Record the missing top-level `h1` on the main app view as a defect, and confirm the export view's `h1` does not appear while the export overlay is hidden.
+- **Expect:** the default view exposes exactly one heading — `h2` "Notes" — with no `h1` anywhere. Settings adds `h3` "Settings". The export view adds `h1` "Export notes" in the options column and, in the preview sheet, a second `h1` with the paper's title plus one `h2` per page group ("Page 1", "Page 3", … — shown in capitals by CSS). Record the missing top-level `h1` on the main app view as a defect, note the two `h1`s in the export view, and confirm none of the export headings appear while the export overlay is hidden.
 - **Watch:** AI answers render markdown headings as `h4`/`h5`/`h6` (`src/app.js:1989`), so an answer beginning with `# Something` injects an `h4` under the `h2` — acceptable, but a regression that emits `h1`/`h2` there would wreck the document outline.
 
 ### A11Y-017 - Full tab order of the three-pane layout
@@ -760,17 +760,16 @@
 - **Watch:** nothing is focused when the modal opens (there is no initial `.focus()` call, unlike `confirmDialog`), so a screen-reader user is left in the page behind it. Also confirm the tip never appears in Chrome/Edge (`'showSaveFilePicker' in window` gate).
 
 ### A11Y-067 - Export view is a keyboard dead end
-**P0** * A11y * `src/app.js:2846 openExport()`, `src/app.js:2874-2878`
+**P0** * A11y * `src/app.js:3548 openExport()`, `src/app.js:3551-3566`, `src/app.js:3574-3578`
 
 - **Pre:** sample document with notes; notes panel open.
 - **Steps:**
   1. `Tab` to the "Export annotations to PDF" button and press `Enter`.
-  2. Try to toggle "Comments", "Linked text", "AI responses", "Screenshots", "Visuals" with the keyboard.
-  3. Try to switch layout between "Detailed" and "Compact".
-  4. Press `Escape`, then try to reach "← Back to document".
-  5. `Tab` repeatedly and watch where focus goes.
-- **Expect:** the overlay `#exportView` covers the screen at `z-index:100`. The five `.ex-chk` include toggles and the two `.lay .opt` layout choices are `<div>`s — **not operable**. "← Back to document" is also a `<div id="exBack">` — so the only keyboard-reachable controls are "Preview", "⭳ Export PDF" and the two unlabelled `<select>`s ("A4"/"Letter", "Clean"/"Minimal", which are inert anyway). `Escape` does nothing, and tabbing moves focus to the app **behind** the overlay. A keyboard user who opens this screen cannot leave it except by pressing "⭳ Export PDF" or reloading. File as P0.
-- **Watch:** the two `<select>`s have only a preceding `.lbl` div ("Page size", "Style") and no label association — they announce as unlabelled combo boxes.
+  2. Try to toggle "Highlights and passages", "Your notes and questions", "AI answers", "Screenshots", "Generated visuals" with the keyboard.
+  3. Press `Escape`, then try to reach "← Back to document".
+  4. `Tab` repeatedly and watch where focus goes.
+- **Expect:** the overlay `#exportView` covers the screen at `z-index:100`. The five `.ex-chk` include toggles are `<div>`s — **not operable**. "← Back to document" is also a `<div id="exBack">` — so the only keyboard-reachable controls are "⭳ Export PDF" and the unlabelled Page size `<select>` ("Letter"/"A4", which does work). `Escape` does nothing, and tabbing moves focus to the app **behind** the overlay. A keyboard user who opens this screen cannot leave it except by pressing "⭳ Export PDF" or reloading. File as P0.
+- **Watch:** the `<select>` has only a preceding `.lbl` div ("Page size") and no label association — it announces as an unlabelled combo box.
 
 ---
 
@@ -926,7 +925,7 @@
 - **Pre:** a note containing a captured figure, and a note containing an AI-generated image.
 - **Steps:**
   1. Read both notes with a screen reader.
-  2. Repeat inside the export preview (`src/app.js:2892, 2898`).
+  2. Repeat inside the export preview (`src/app.js:3626, 3638 exportNote()`).
 - **Expect:** `<img src="${safeImgSrc(...)}">` is emitted with **no `alt` attribute anywhere** — screen readers will fall back to announcing the (data-URI) filename or "image", which for a base64 PNG is catastrophic noise. File as P1. Note that a generated image *does* carry nearby text (the `<h4>` title, the `.vis-take` takeaways, and the "AI-generated illustration · not extracted data" disclosure); a captured screenshot has only `a.caption` if a "Figure N:" match was found.
 - **Watch:** the export sheet and the shared `.annotated.html` inherit the same markup, so a shared paper is equally opaque.
 
@@ -1049,8 +1048,8 @@
 
 - **Pre:** app loaded. Simulate greyscale (DevTools → Rendering → *Emulate vision deficiencies* → Achromatopsia) or take a screenshot and desaturate it.
 - **Steps:**
-  1. In greyscale, identify: which of the four tools is active; whether "Continuous scroll" is on; whether "Search in document" is on; which filter pill is selected; whether each Settings switch is on; which provider is "Default"; which export include-toggles are on; which export layout is selected.
-- **Expect:** each must be distinguishable **without** colour. Findings to confirm: the active tool is a filled square (shape change, arguably passes), `.icon-btn.active` is colour only (**fails**), `.sw.on` moves its knob from left to right (passes on shape), `.def-radio.on` fills the dot (passes), `.ex-chk.on` fills the box and shows "✓" (passes), `.lay .opt.on` fills the radio and adds a border (passes), `.pill.active` is colour-only fill (**fails**).
+  1. In greyscale, identify: which of the four tools is active; whether "Continuous scroll" is on; whether "Search in document" is on; which filter pill is selected; whether each Settings switch is on; which provider is "Default"; which export include-toggles are on.
+- **Expect:** each must be distinguishable **without** colour. Findings to confirm: the active tool is a filled square (shape change, arguably passes), `.icon-btn.active` is colour only (**fails**), `.sw.on` moves its knob from left to right (passes on shape), `.def-radio.on` fills the dot (passes), `.ex-chk.on` fills the box and shows a white "✓" (passes; an unticked box is empty), `.pill.active` is colour-only fill (**fails**).
 - **Watch:** do this check in one greyscale pass rather than reasoning from the CSS — several of these read fine in theory and fail in practice because the shape change is 2px.
 
 ### A11Y-094 - Links inside AI answers are distinguishable without colour
@@ -1286,7 +1285,7 @@
 | `savePdfWithNotes()` | A11Y-066, A11Y-090 |
 | `src/app.js:2618 injectNotesButtons()` | A11Y-077 |
 | `src/app.js:2760 openSettings()` | A11Y-061, A11Y-062, A11Y-063, A11Y-064, A11Y-065 |
-| `src/app.js:2846 openExport()` | A11Y-067 |
+| `src/app.js:3548 openExport()` | A11Y-016, A11Y-067 |
 | `src/app.js:2928-2930` (find input keydown) | A11Y-041, A11Y-042 |
 | `src/app.js:2937 openFind()` / `2944 closeFind()` | A11Y-039, A11Y-042, A11Y-045 |
 | `src/app.js:3058 wire()` | A11Y-017, A11Y-030, A11Y-032, A11Y-046, A11Y-053 |

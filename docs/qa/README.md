@@ -1,12 +1,12 @@
 # PairedX QA suite
 
-**2,093 manual checks across 18 documents**, covering every button, menu, option, state, message and platform behaviour in the product — the landing page, the features page, and the app itself.
+**2,108 manual checks across 18 documents**, covering every button, menu, option, state, message and platform behaviour in the product — the landing page, the features page, and the app itself.
 
 Run this whenever the UI is reworked or a feature is added, to prove nothing regressed.
 
 | | |
 |---|---|
-| **Checks** | 2,095 — 700 P0 · 1,059 P1 · 336 P2 |
+| **Checks** | 2,108 — 706 P0 · 1,065 P1 · 336 P2 · 1 untagged (`ANN-129`) |
 | **Authored against** | `main` @ `25be159` |
 | **Scope** | `index.html`, `features.html`, `app.html`, `src/app.js` (234 functions), `src/styles.css`, `api/ai.js`, `api/ai-image.js` |
 | **Type** | Manual QA. There is **no automated test suite** in this repo — this is the regression net. |
@@ -28,12 +28,12 @@ Run this whenever the UI is reworked or a feature is added, to prove nothing reg
 | 03 | [App shell & library](03-app-shell-and-library.md) | `SHELL` | 111 |
 | 04 | [Document lifecycle](04-document-lifecycle.md) | `DOC` | 118 |
 | 05 | [Reader & navigation](05-reader-and-navigation.md) | `READ` | 126 |
-| 06 | [Annotation tools](06-annotation-tools.md) | `ANN` | 128 |
-| 07 | [Notes panel](07-notes-panel.md) | `NOTE` | 128 |
+| 06 | [Annotation tools](06-annotation-tools.md) | `ANN` | 130 |
+| 07 | [Notes panel](07-notes-panel.md) | `NOTE` | 129 |
 | 08 | [AI & agent](08-ai-and-agent.md) | `AI` | 130 |
 | 09 | [OCR](09-ocr.md) | `OCR` | 123 |
 | 10 | [Storage & persistence](10-storage-and-persistence.md) | `STOR` | 108 |
-| 11 | [Share & export](11-share-and-export.md) | `SHARE` | 130 |
+| 11 | [Share & export](11-share-and-export.md) | `SHARE` | 140 |
 | 12 | [Settings & templates](12-settings-and-templates.md) | `SET` | 103 |
 | 13 | [Security & privacy](13-security-and-privacy.md) | `SEC` | 111 |
 | 14 | [Responsive, mobile & touch](14-responsive-mobile-touch.md) | `RESP` | 105 |

@@ -7,11 +7,11 @@
 | **ID prefix** | NOTE |
 | **Scope** | `#notesList` rendering (order, day separators, empty states), compact and expanded note cards, the message thread and nested replies, the per-message action row (collapse / show-on-card / copy / edit / delete), inline edit + "Save & re-ask AI", double-click-to-edit, copy-to-clipboard, delete + confirm dialog, collapse, resolve rendering, auto and manual tags, the inline thread composer, the document-level composer, @-mention highlighting, notes search, the filter popover and its sort + auto-scroll rows, the `#notesCount` footer. |
 | **Primary code** | `src/app.js:1601-1634` (mentions, composer submit), `src/app.js:1680-1937` (list helpers, cards, thread), `src/app.js:2084-2258` (`render`, edit/delete/collapse/tags, popovers), `src/app.js:3152-3173` (notes wiring), `src/app.js:3248-3280` (double-click to edit), `app.html:88-113`, `src/styles.css:160-355`, `src/styles.css:486-535` |
-| **Checks** | 128 |
+| **Checks** | 129 |
 
 ## Contents
 - [1. List rendering, ordering & day separators](#1-list-rendering-ordering--day-separators) - 9 checks
-- [2. Compact note cards](#2-compact-note-cards) - 12 checks
+- [2. Compact note cards](#2-compact-note-cards) - 13 checks
 - [3. Expanded card, thread & replies](#3-expanded-card-thread--replies) - 12 checks
 - [4. The per-message action row](#4-the-per-message-action-row) - 9 checks
 - [5. "Show on card"](#5-show-on-card) - 6 checks
@@ -164,7 +164,7 @@
 - **Pre:** Default state.
 - **Steps:**
   1. Read the bottom line of several compact cards.
-- **Expect:** Format "Page N" for a note without a section, "Page N · <section>" when a section was captured (e.g. seeded note 1 reads "Page 1 · 4171 BERT"). Seeded note 5 has no section and shows just "Page 2".
+- **Expect:** Format "Page N" for a note without a section, "Page N · <section>" when the note has one (e.g. seeded note 9 reads "Page 4 · 3.1 Pre-training BERT Unlike Peters et al"). Seeded note 5 has no section and shows just "Page 2"; seeded note 1 was saved with "4171 BERT", which is not a section heading, so it shows just "Page 1" (NOTE-129).
 - **Watch:** A dangling " · " when `section` is an empty string.
 
 ### NOTE-013 - Default preview is the first question or answer, clamped to 2 lines
@@ -249,6 +249,17 @@
 - **Expect:** No tag pills, no "+ tag", no provenance chips, no "ⓘ AI-generated" disclosure — those exist only on the expanded card. The compact card is number, preview, optional thumbnail, location line, time, dot.
 - **Watch:** Tag rows leaking into compact cards and doubling every card's height.
 
+### NOTE-129 - Saved sections that are not headings are not shown
+**P1** * Copy * `src/app.js:1042 sectionOf()`, `src/app.js:2414 msgCard()`, `src/app.js:2509 compactCard()`
+
+- **Pre:** Default state (the seeded notes were saved before section labels became stricter, with sections such as "4171 BERT").
+- **Steps:**
+  1. Read the location line of seeded notes 1, 4, 6, 9 and 12 on their compact cards.
+  2. Expand each and read the source line under the head.
+  3. Read their `section` values in `srw_state_v1`.
+- **Expect:** Note 1: "Page 1" / "Linked text · Page 1". Note 6: "Page 3" / "Screenshot · Page 3". Note 12: "Page 8" / "Question about document · Page 8". Note 9 keeps its section: "Page 4 · 3.1 Pre-training BERT Unlike Peters et al". Note 4 keeps "Page 1 · 2.0 Test F" — the saved string has the shape of a heading, even though it came from "SQuAD v2.0 Test F1". In step 3 the saved values are unchanged ("4171 BERT", "4173 BERT BERT E", "4178 Dev Set Tasks …"): nothing is rewritten, the cards just leave them out. A saved section is shown only when it starts with a number of one or two digits per level, a space, and a capitalised word other than Fig/Figure/Table/Eq/Equation/Page.
+- **Watch:** Search (NOTE-108), "Copy whole thread" (NOTE-062) and the chips saved on older answers (NOTE-030) still use the saved value. A dangling " · " after "Page N" means the hidden section was replaced by an empty string in the wrong place.
+
 ---
 
 ## 3. Expanded card, thread & replies
@@ -277,7 +288,7 @@
 - **Pre:** Expand one note of each kind (a text note, seeded note 6, seeded note 12, and a fresh comment made with the Comment tool).
 - **Steps:**
   1. Read the small grey line directly under each head.
-- **Expect:** Blue circular anchor number, then exactly: "Linked text · Page 1 · 4171 BERT" for text notes, "Screenshot · Page 3 · …" for note 6, "Question about document · Page 8 · …" for note 12, "Comment · Page N" for a point comment. An "Equation" note reads "Equation".
+- **Expect:** Blue circular anchor number, then exactly: "Linked text · Page 1" for the text notes on page 1 (seeded notes 1-3), "Screenshot · Page 3" for note 6, "Question about document · Page 8" for note 12 (their saved sections "4171 BERT", "4173 BERT BERT E" and "4178 Dev Set …" are not headings, so they are not shown — NOTE-129), and "Comment · Page N" for a point comment. A text note with a section reads e.g. "Linked text · Page 4 · 3.1 Pre-training BERT Unlike Peters et al" (note 9). An "Equation" note reads "Equation".
 - **Watch:** A wrong label after adding a new `source_type` — `srcLabel()` falls through to "Linked text" for anything unknown.
 
 ### NOTE-025 - Short quotes render without a toggle
@@ -334,7 +345,7 @@
 - **Steps:**
   1. Read the collapsed summary line under the answer, then click it.
 - **Expect:** Collapsed line reads "ⓘ AI-generated · openai/gpt-5.4 · sources" with " · sources" in blue. Expanding reveals the label "What this answer used" and the chip row — for note 2: "Page 1", "Section 4171 BERT", "Used highlighted text", "No external sources" (the last chip dimmed).
-- **Watch:** A missing model name (the " · " separator must not be orphaned) and chips overflowing the panel instead of ellipsing.
+- **Watch:** A missing model name (the " · " separator must not be orphaned) and chips overflowing the panel instead of ellipsing. The chips were saved with the answer, so "Section 4171 BERT" stays here even though the card's source line no longer shows that section (NOTE-129); a new answer on this note gets no section chip.
 
 ### NOTE-031 - Disclosure open/closed state persists
 **P2** * State * `src/app.js:2117 render()`, `src/app.js:1954 traceHTML()`
@@ -653,7 +664,7 @@
   1. Click the copy icon on the first message.
   2. Paste into a plain-text editor.
 - **Expect:** Toast reads exactly "Note to clipboard." The text is blank-line separated: header "Linked text — Page 1 · 4171 BERT", then the quote in double quotes, then "You: <question>", then "OpenRouter: <answer>", then "Tags: Question, Definition".
-- **Watch:** The tags line appearing on a note with no tags (it must be omitted), and the header using a hyphen where an em dash is expected.
+- **Watch:** The tags line appearing on a note with no tags (it must be omitted), and the header using a hyphen where an em dash is expected. The header copies the saved section as is, so it still says "4171 BERT" although the card's source line no longer shows it (NOTE-129).
 
 ### NOTE-063 - "Copy this response" strips the speaker prefix
 **P1** * Functional * `src/app.js:1788 copyMsg()`, `src/app.js:1764 msgToText()`
@@ -1107,7 +1118,7 @@
 - **Pre:** Search open.
 - **Steps:**
   1. Search a phrase from a quote; then a section string like "4171"; then "page 3"; then a tag like "Definition"; then "openrouter"; then "screenshot".
-- **Expect:** Each returns the expected notes: "page 3" matches every note on page 3 (the literal "page N" string is in the haystack), "openrouter" matches every note containing an AI answer, "screenshot" matches the screenshot note via its source label and tag. Matching is case-insensitive.
+- **Expect:** Each returns the expected notes: "4171" still finds seeded notes 1-3 through their saved section, although their cards no longer show it (NOTE-129); "page 3" matches every note on page 3 (the literal "page N" string is in the haystack), "openrouter" matches every note containing an AI answer, "screenshot" matches the screenshot note via its source label and tag. Matching is case-insensitive.
 - **Watch:** Tag matching failing on compact cards — tags are not rendered there, but they must still be searchable.
 
 ### NOTE-109 - Query is trimmed
@@ -1350,6 +1361,7 @@
 | `quoteBlock()` src/app.js:1731 | NOTE-025, 026 |
 | `chipRow()` src/app.js:1727 | NOTE-030 |
 | `srcLabel()` src/app.js:1728 | NOTE-024 |
+| `sectionOf()` src/app.js:1042 | NOTE-012, NOTE-024, NOTE-129 |
 | `actorAvatar()` / `actorName()` / `providerGlyph()` src/app.js:1708-1721 | NOTE-023, 089 |
 | `traceHTML()` src/app.js:1939 | NOTE-031, 032 |
 | `confirmDialog()` src/app.js:2176 | NOTE-068, 069, 074 |
