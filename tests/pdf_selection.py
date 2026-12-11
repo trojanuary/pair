@@ -272,16 +272,15 @@ SAFARI_PINCH = """([x, y, scale]) => {
 PINCH_FRAMES = """([x, y]) => new Promise(done => {
   const canvas = () => document.querySelector('#contPages .pg[data-page="1"] canvas');
   const start = canvas().getBoundingClientRect(), at = (y - start.top) / start.height;
-  const target = document.elementFromPoint(x, y), label = document.getElementById('zoomVal');
-  const before = label.textContent, frames = [];
+  const label = document.getElementById('zoomVal'), before = label.textContent, frames = [];
   let steps = 0, changed = 0;
   const look = time => {
     const c = canvas(), r = c.getBoundingClientRect();
     const empty = !c.width || c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 0;
     frames.push({ empty, off: Math.round(r.top + at * r.height - y) });
-    if (steps < 6) {
+    if (steps < 6) {   // each step goes to what is under the pointer then: a pause may have redrawn the pages
       steps++;
-      target.dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: -4, ctrlKey: true, bubbles: true, cancelable: true }));
+      document.elementFromPoint(x, y).dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: -4, ctrlKey: true, bubbles: true, cancelable: true }));
     }
     if (!changed && label.textContent !== before) changed = time;
     if (changed && time - changed > 1500) done(frames); else requestAnimationFrame(look);
