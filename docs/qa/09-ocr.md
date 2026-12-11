@@ -1052,13 +1052,13 @@ The bundled sample **"BERT — Devlin et al. 2019 (NAACL).pdf"** (`src/app.js:38
 - **Watch:** If the selection's text does not appear in `pt.text` — which happens when `buildOcrTextLayer`'s span order differs from Tesseract's `data.text` order (multi-column scans) — `idx` is `-1`, `prefix` is `""` and `suffix` is `""`. Check a two-column scan explicitly.
 
 ### OCR-101 - Section chip on an OCR page
-**P2** * Edge * `src/app.js:804 sectionForIndex()`, `src/app.js:839 onTextSelect()`
+**P2** * Edge * `src/app.js:1032 sectionForIndex()`, `src/app.js:1240 onTextSelect()`
 
 - **Pre:** A scanned page containing a numbered heading (e.g. "3.2 Methods").
 - **Steps:**
   1. Highlight a sentence *below* that heading.
-  2. Read the note card's location line and the export sheet's "Page N · Section" label.
-- **Expect:** The section reads the correct heading, or is blank — it must not name a heading that appears *later* on the page.
+  2. Read the note card's location line ("Page N · <section>"). The export sheet shows no sections, only `Page N` headings.
+- **Expect:** The section reads the correct heading, or is blank — it must not name a heading that appears *later* on the page, nor a number OCR read with more than two digits (a postal code or year).
 - **Watch:** `idx` is computed against the whitespace-**normalised** page text but is then passed into `sectionForIndex(pt.text, idx)`, which scans the **raw** text. OCR text contains newlines, so the two offsets diverge and the heuristic can pick the wrong heading. Blank is acceptable; wrong is a bug.
 
 ### OCR-102 - Highlighting on a mixed document uses the right layer per page
@@ -1083,12 +1083,12 @@ The bundled sample **"BERT — Devlin et al. 2019 (NAACL).pdf"** (`src/app.js:38
 - **Watch:** If the text layer is ever drawn with a visible colour (OCR-059), the capture will contain doubled text.
 
 ### OCR-104 - Export packet renders OCR-derived quotes
-**P2** * Functional * `src/app.js:2901`
+**P2** * Functional * `src/app.js:3627-3630 exportNote()`, `src/app.js:3661 buildSheet()`
 
 - **Pre:** **SCAN-A** with two highlight notes on OCR'd pages.
 - **Steps:**
   1. Open the export sheet.
-- **Expect:** Both notes appear with their recognised quote text and `Page N` labels. OCR errors (a mis-recognised character) show through verbatim — that is expected; the packet must not be empty.
+- **Expect:** Both notes appear under their `Page N` headings with their recognised quote text in full, beside a yellow bar, with OCR's line breaks joined into running text. OCR errors (a mis-recognised character) show through verbatim — that is expected; the packet must not be empty.
 - **Watch:** An empty quote in the packet points back at OCR-055 (missing word spaces) or a `selected_text` that never got captured.
 
 ---
@@ -1324,7 +1324,7 @@ Requires the AI harness from `08-ai-and-agent.md` (a working provider key). Wher
 | `renderPage()` → `applyOcrLayer` `src/app.js:482` | OCR-044, OCR-060, OCR-064 |
 | `renderInto()` → `applyOcrLayer` `src/app.js:514` | OCR-043, OCR-044, OCR-095 |
 | `onTextSelect()` `src/app.js:813` | OCR-057, OCR-100, OCR-101 |
-| `sectionForIndex()` `src/app.js:804` | OCR-101, OCR-103 |
+| `sectionForIndex()` `src/app.js:1032` | OCR-101, OCR-103 |
 | `highlightSelection()` `src/app.js:871` | OCR-097 |
 | `drawHighlights()` / `drawPins()` `src/app.js:1101`, `:1116` | OCR-097, OCR-098, OCR-099 |
 | `buildContext()` `src/app.js:1299` | OCR-105, OCR-106 |
@@ -1333,7 +1333,7 @@ Requires the AI harness from `08-ai-and-agent.md` (a working provider key). Wher
 | `idbOpen()` / `idbPut()` / `idbGet()` `src/app.js:123-143` | OCR-079, OCR-080, OCR-086, OCR-087, OCR-088, OCR-089 |
 | `openPdfFile()` SHA re-attach `src/app.js:227-239` | OCR-082, OCR-124 |
 | `exportSelfContainedHTML()` / `initBundleState()` `src/app.js:2553`, `:3283` | OCR-090 |
-| Export sheet rows `src/app.js:2901` | OCR-104 |
+| Export sheet notes `exportNote()` `src/app.js:3621` | OCR-104 |
 | `.top-banner` / `.tb-ic` / `.tb-msg` / `.tb-act` / `.tb-x` `src/styles.css:657-670` | OCR-018, OCR-020, OCR-021, OCR-022, OCR-024, OCR-067 |
 | `.top-banner.ocr .tb-msg` `src/styles.css:665` | OCR-023, OCR-024 |
 | `.textLayer > span` `src/styles.css:123` | OCR-059 |

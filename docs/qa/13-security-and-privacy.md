@@ -238,7 +238,7 @@
 - **Steps:**
   1. Find the card whose comment reads "page-field probe".
   2. Read its location line, then run `document.querySelectorAll('.loc-line img, .q-src img').length` in the Console.
-  3. Click the note to expand it, then open the **Export annotations** view and look at the same note in the preview sheet.
+  3. Click the note to expand it, then open the export view (**Export notes**, the PDF icon in the notes header) and look at the same note's `Page N` heading in the preview sheet.
 - **Expect:** No `alert('PAGE')` fires and the count is `0`. The location line shows the payload as literal text (e.g. `Page 1<img src=x onerror=alert('PAGE')>`), or the note is not shown at all.
 - **Watch:** This is the highest-risk gap in the importer. `a.page` is interpolated **raw** into HTML at `src/app.js:1799`, `1895`, `1913` and `2901`, and raw into a CSS selector at `src/app.js:552`/`554`. `sanitizeImportedAnnotation` does not coerce it to a number. If this check ever renders an actual `<img>` element — or the console shows a `SyntaxError` from `#contPages .pg[data-page="…"]` when you click the note — file it as a release blocker.
 
@@ -328,7 +328,7 @@
 
 - **Pre:** A fixture where an annotation's `source_type` is `"screenshot"` and `screenshot` is `"javascript:alert('SHOT')"`.
 - **Steps:**
-  1. Import. Look at the compact card, expand it, then open **Export annotations** and check the preview sheet.
+  1. Import. Look at the compact card, expand it, then open the export view (**Export notes**) and check the preview sheet.
 - **Expect:** No alert in any of the three render sites. All three call `safeImgSrc`.
 - **Watch:** A new render site added for screenshots (a lightbox, a hover preview) that interpolates `a.screenshot` directly. Grep for `<img src="${` and confirm every hit is wrapped in `safeImgSrc`.
 
@@ -385,13 +385,15 @@
 - **Watch:** Only the short branch being tested. `quoteBlock` has two returns (`src/app.js:1733` and `1734`) and a regression can escape one and not the other.
 
 ### SEC-028 - Section labels are escaped everywhere they appear
-**P1** * Security * `src/app.js:1799`, `src/app.js:1895`, `src/app.js:1913`, `src/app.js:2901`
+**P1** * Security * `src/app.js:1042 sectionOf()`, `src/app.js:2414`, `src/app.js:2509`, `src/app.js:2528`
 
-- **Pre:** SEC-003 imported (`section` is `<img src=x onerror=alert('SECTION')>`).
+- **Pre:** SEC-003 imported (`section` is `<img src=x onerror=alert('SECTION')>`). Also a copy of the fixture with that `section` changed to `1 A<img src=x onerror=alert('SECTION')>`, imported afterwards.
 - **Steps:**
-  1. Look at the compact card, the expanded card's `q-src` line, and the **Export annotations** preview.
-- **Expect:** Three literal renderings, zero alerts.
-- **Watch:** The four sites are near-identical one-liners; a copy-paste of a new one that omits `esc()` is easy to miss in review.
+  1. With the original fixture, look at the compact card's location line and the expanded card's `q-src` line.
+  2. With the edited fixture, look at the same two lines.
+  3. Open the export view (**Export notes**) and find the note.
+- **Expect:** Step 1: no section is shown at all — the value does not start like a section heading, so `sectionOf()` drops it — and no alert. Step 2: the value starts like a heading (`1 A…`), so both lines show it as literal text, `<img …>` included, with zero alerts. Step 3: the export shows no section labels at all, only `Page N` headings.
+- **Watch:** Step 1 passing proves nothing about escaping — step 2 is the real test. The three card sites are near-identical one-liners; a copy-paste of a new one that omits `esc()` is easy to miss in review. The clipboard copy (`noteToText()`) and the notes search still use the saved value as is; both are plain text.
 
 ### SEC-029 - Tag pills escape both the label and the remove-button attribute
 **P1** * Security * `src/app.js:1723 tagPills()`
@@ -1265,7 +1267,8 @@
 | `exportSelfContainedHTML()` src/app.js:2553 | SEC-069, SEC-070, SEC-071, SEC-072, SEC-073, SEC-074, SEC-075, SEC-076, SEC-077 |
 | `ptItemHTML()` 2710 / `importPrompts()` 2746 / `exportPrompts()` 2734 | SEC-039, SEC-083 |
 | `openSettings()` src/app.js:2760 | SEC-038, SEC-078, SEC-084, SEC-104 |
-| `buildSheet()` src/app.js:2881 | SEC-013, SEC-022, SEC-028 |
+| `buildSheet()` / `exportNote()` src/app.js:3621-3665 | SEC-013, SEC-022 |
+| `sectionOf()` src/app.js:1042 | SEC-028 |
 | `findMarkPage()` src/app.js:2992 | SEC-037 |
 | `wire()` src/app.js:3058 (drop wiring) | SEC-064 |
 | `initBundleState()` src/app.js:3283 | SEC-062, SEC-063 |

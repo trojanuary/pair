@@ -1131,4 +1131,4 @@
 - Visual generation UI (image framing, approximation badge, ascii rendering) — covered in **08 AI and agent**; only the prompt plumbing is checked here.
 - The `@ai` mention composer, note routing UX and tag pills — covered in **07 notes panel**.
 - OCR settings and prompts — there are none; OCR is covered in **09 OCR**.
-- The export-to-PDF view (`openExport()`, `src/app.js:2846`) and its include/layout options — covered in **11 share and export**.
+- The export-to-PDF view (`openExport()`, `src/app.js:3548`) and its Include and Page size options — covered in **11 share and export**.

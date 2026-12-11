@@ -787,7 +787,7 @@
 - **Steps:**
   1. Ask a question, open **"sources"**.
 - **Expect:** In order: **"Page N"**, **"Section 3.1 Pre-training BERT"**-style chip, **"Used screenshot"**, **"Used nearby caption"**, **"Used web search"**. The last one is dimmed (`.chip.dim`).
-- **Watch:** The section chip is produced by rewriting a leading number: `3.1 Title` → `Section 3.1 Title`. A section with no leading number is shown raw, with no "Section" prefix - verify on a document whose headings are unnumbered.
+- **Watch:** The section chip is produced by rewriting a leading number: `3.1 Title` → `Section 3.1 Title`. It appears only when the note's saved section is a heading by the stricter rule (`sectionOf()`, `src/app.js:1042`): one or two digits per level, a space, then a capitalised word other than Fig/Figure/Table/Eq/Equation/Page. A note saved earlier as "4171 BERT" or "85747 Garching" gets no section chip on a new answer (the chips already saved on its older answers keep theirs), and a section with no leading number never shows.
 
 ### AI-077 - An agent answer's chips reflect the tools actually used
 **P0** * Functional * `src/app.js:1447 agentChips()`
@@ -849,7 +849,7 @@
 ### AI-083 - Long chips ellipsize rather than overflow
 **P2** * Visual * `src/styles.css:250-253`
 
-- **Pre:** An answer on a note whose section heading is very long (open a fixture with a 90-character heading, or edit `a.section` in the console and re-render).
+- **Pre:** An answer on a note whose section heading is very long: edit `a.section` in the console to a 90-character heading that starts like one (e.g. `3.1 ` followed by capitalised words), clear the answer's saved chips, and re-render. A section captured from a page is at most about 50 characters, and a value that does not start like a heading shows no chip at all.
 - **Steps:**
   1. Open **"sources"** at the narrowest notes panel width (drag to ~300 px).
 - **Expect:** The section chip is clipped with an ellipsis (`white-space:nowrap; text-overflow:ellipsis; max-width:100%`), stays on one line, and the row wraps. No horizontal scrollbar on the panel.
@@ -1333,6 +1333,7 @@
 | `buildContext()` src/app.js:1299 | AI-013, AI-028, AI-031, AI-053 |
 | `retrievePassages()` src/app.js:1327 | AI-029, AI-078 |
 | `chipsFor()` src/app.js:1340 | AI-029, AI-030, AI-075, AI-076, AI-080, AI-081 |
+| `sectionOf()` in `chipsFor()` / `agentChips()` src/app.js:1042 | AI-076, AI-083 |
 | `askAI()` src/app.js:1351 | AI-014, AI-024, AI-027, AI-032, AI-033, AI-034, AI-124 |
 | `ensureText()` src/app.js:1387 | AI-048, AI-060 |
 | `agentSearch()` src/app.js:1388 | AI-055, AI-056, AI-057 |
@@ -1422,7 +1423,7 @@
 - **The generic error surface** - toast colour, stacking, lifetime, escaping - and the `/api` proxy's request-level guards tested by direct `fetch` are `18-error-states-and-recovery.md` (`ERR-005`…`ERR-010`, `ERR-078`…`ERR-090`). AI-040 and AI-120 intentionally duplicate `ERR-073` and `ERR-068` because they are load-bearing for this document's core paths; keep both in sync.
 - **Note-thread mechanics that are not AI-specific** - collapse/expand, "Show on card", copy note / copy response, delete note / delete reply, tag add/remove, filters, sorting, notes search, the day separators - belong to the notes-panel document (prefix `NOTE`). They are touched here only where an AI message is the subject (AI-023, AI-096, AI-127).
 - **Annotation creation** - the selection popover, the capture mask, comment placement and anchoring - is `06-annotation-tools.md`. Only the handoff into the AI (`askNextId`, the screenshot data URL) is checked here (AI-020, AI-024, AI-025).
-- **Export and share rendering of AI content** - `buildSheet()`'s "AI response · <provider>" blocks, the `Approximate` badge, MathJax typesetting inside `#exportRoot`, and the self-contained `.annotated.html` - are the export/share document. `mathRoots()` explicitly includes `#exportRoot` (`src/app.js:2069`); that branch is exercised there, not here.
+- **Export and share rendering of AI content** - `exportNote()`'s "AI" / "AI · used web search" blocks, the "AI visual · approximate" label, MathJax typesetting inside `#exportRoot`, and the self-contained `.annotated.html` - are the export/share document. `mathRoots()` explicitly includes `#exportRoot` (`src/app.js:2069`); that branch is exercised there, not here.
 - **OCR** - `detectAndOfferOcr`, the banner, progress and cancel - is `09-ocr.md`. It matters to this document only as a precondition: on a scanned PDF the agent's text tools return empty results until OCR has run (noted in AI-059).
 - **`msg.external` and `msg.tools`** (`src/app.js:1356`) are written on every AI message and never read or rendered anywhere. There is nothing observable to check; if a future UI starts surfacing them, they need their own checks.
 - **`aiClassify`'s `mode:"text"` field** is sent but ignored by the server (`api/ai.js` only branches on `mode === 'agent'`). Not testable from the UI.

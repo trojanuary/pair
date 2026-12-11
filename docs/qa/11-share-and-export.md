@@ -1,13 +1,13 @@
 # 11 - Share as HTML, read-only bundle & export to PDF
 
-> Everything about the self-contained `.annotated.html` share file: how it is built and what it must (and must not) contain, the native Save As dialog and its download fallback, the read-only viewer the file boots into, re-importing a shared bundle back into an editable document, and the print/PDF annotation packet with its include-toggles and layouts.
+> Everything about the self-contained `.annotated.html` share file: how it is built and what it must (and must not) contain, the native Save As dialog and its download fallback, the read-only viewer the file boots into, re-importing a shared bundle back into an editable document, and the export view that turns the notes into a PDF to read (its Include options, Page size, the print layout, and the Mac app's own PDF output).
 
 | | |
 |---|---|
 | **ID prefix** | SHARE |
-| **Scope** | `#btnShareHtml` → `exportSelfContainedHTML()`; `notesJSONForExport()` re-inlining `"@idb"` assets; the five inlined resources (`app.html`, `styles.css`, `pdf.min.js`, `pdf.worker.b64.js`, `app.js`), the stripped sample scripts and Vercel analytics, `<` bundle escaping and `<\/script` rewriting; `saveAsFile()` (Chromium `showSaveFilePicker`) + download fallback + `maybeShowSaveAsTip()`; the exported file opened offline on every engine; `window.__PAIR_BUNDLE__` → `PAIR_BUNDLE` / `READONLY` → `initBundleState()` + `applyReadOnly()` + `#roBanner`; `importSharedHTML()` via `#fileInput`, `#newBtn` and drag-and-drop; the export → open → re-import → keep-editing round trip; `#btnExportPdf` → `openExport()` / `buildSheet()` / `exState` and the `@media print` packet. |
-| **Primary code** | `src/app.js:42-43`, `src/app.js:196-202`, `src/app.js:255-308`, `src/app.js:2503-2523`, `src/app.js:2540-2601`, `src/app.js:2845-2906`, `src/app.js:3067`, `src/app.js:3283-3353`, `app.html:21-23`, `app.html:128-136`, `src/styles.css:395-451`, `src/styles.css:676-680` |
-| **Checks** | 135 |
+| **Scope** | `#btnShareHtml` → `exportSelfContainedHTML()`; `notesJSONForExport()` re-inlining `"@idb"` assets; the five inlined resources (`app.html`, `styles.css`, `pdf.min.js`, `pdf.worker.b64.js`, `app.js`), the stripped sample scripts and Vercel analytics, `<` bundle escaping and `<\/script` rewriting; `saveAsFile()` (Chromium `showSaveFilePicker`) + download fallback + `maybeShowSaveAsTip()`; the exported file opened offline on every engine; `window.__PAIR_BUNDLE__` → `PAIR_BUNDLE` / `READONLY` → `initBundleState()` + `applyReadOnly()` + `#roBanner`; `importSharedHTML()` via `#fileInput`, `#newBtn` and drag-and-drop; the export → open → re-import → keep-editing round trip; `#btnExportPdf` → `openExport()` / `paperTitle()` / `paperWords()` / `exportNote()` / `buildSheet()` / `exState`, the `#exPageSize` `@page` rule, the `@media print` layout, and the Mac app's `export-notes` save (`printToPDF`). |
+| **Primary code** | `src/app.js:42-43`, `src/app.js:196-202`, `src/app.js:255-308`, `src/app.js:2503-2523`, `src/app.js:2540-2601`, `src/app.js:3544-3665`, `src/app.js:3067`, `src/app.js:3283-3353`, `app.html:21-23`, `app.html:128-136`, `src/styles.css:580-631`, `src/styles.css:676-680`, `desktop/macos/main.cjs:153-165` |
+| **Checks** | 140 |
 
 ## Contents
 - [1. The Share as HTML entry point](#1-the-share-as-html-entry-point) - 9 checks
@@ -18,8 +18,8 @@
 - [6. Read-only edge cases and affordance leaks](#6-read-only-edge-cases-and-affordance-leaks) - 10 checks
 - [7. Re-importing a shared bundle](#7-re-importing-a-shared-bundle) - 16 checks
 - [8. The full round trip](#8-the-full-round-trip) - 6 checks
-- [9. Export to PDF: the export view](#9-export-to-pdf-the-export-view) - 18 checks
-- [10. The printed packet](#10-the-printed-packet) - 9 checks
+- [9. Export to PDF: the export view](#9-export-to-pdf-the-export-view) - 21 checks
+- [10. The printed packet](#10-the-printed-packet) - 11 checks
 - [11. Save PDF with notes](#11-save-pdf-with-notes) - 5 checks
 - [Coverage map](#coverage-map)
 - [Deliberately not covered here](#deliberately-not-covered-here)
@@ -831,8 +831,8 @@
 - **Steps:**
   1. Hover the notes header icons and find the one titled `"Export annotations to PDF"`.
   2. Click it.
-- **Expect:** `#btnExportPdf` is **not** in the hide-list, so the full-screen export view opens over the shared file with the shared notes rendered in the sheet. This is intentional and useful — a recipient can print the annotation packet.
-- **Watch:** Confirm the sheet header shows the *bundle's* document name and that the `← Back to document` button returns cleanly to the read-only viewer with the banner still present.
+- **Expect:** `#btnExportPdf` is **not** in the hide-list, so the full-screen export view opens over the shared file with the shared notes rendered in the sheet. This is intentional and useful — a recipient can print the notes.
+- **Watch:** Confirm the sheet header shows the *bundle's* paper title (or its file name, SHARE-137) with its file name in the line below, and that the `← Back to document` button returns cleanly to the read-only viewer with the banner still present.
 
 ### SHARE-078 - A shared scanned PDF still offers OCR
 **P2** * Edge * `src/app.js:725 detectAndOfferOcr()`, `src/app.js:3352 boot()`
@@ -1105,247 +1105,284 @@
 
 ## 9. Export to PDF: the export view
 
-### SHARE-104 - The export button opens the packet view
-**P0** * Functional * `src/app.js:2630 injectNotesButtons()`, `src/app.js:2846 openExport()`
+### SHARE-104 - The export button opens the export view
+**P0** * Functional * `src/app.js:3306 injectNotesButtons()`, `src/app.js:3548 openExport()`
 
 - **Pre:** `paper-a.pdf` active with the rich notes set.
 - **Steps:**
   1. Hover the PDF icon in the notes-panel header and read the tooltip.
   2. Click it.
-- **Expect:** Tooltip reads exactly `"Export annotations to PDF"`. A full-screen view opens over the whole app (`#exportView`, `position:fixed;inset:0;z-index:100`), with an options column on the left and a live preview sheet on the right.
+- **Expect:** Tooltip reads exactly `"Export annotations to PDF"` (the button kept its name). A full-screen view opens over the whole app (`#exportView`, `position:fixed;inset:0;z-index:100`), with an options column on the left headed **"Export notes"** and a live preview sheet on the right.
 - **Watch:** `#exportRoot` starts with class `hidden` (`display:none !important`); `openExport()` removes it and clears `innerHTML` first, so re-opening never stacks two views.
 
-### SHARE-105 - The export header shows the right three controls
-**P1** * Copy * `src/app.js:2849-2850 openExport()`
+### SHARE-105 - The top bar has two controls; the options column its title and subtitle
+**P1** * Copy * `src/app.js:3551-3555 openExport()`
 
 - **Pre:** Export view open.
 - **Steps:**
-  1. Read the 64px header bar.
-- **Expect:** Left: `"← Back to document"`. Right: a ghost button **"Preview"** and a primary button **"⭳ Export PDF"** (with the down-arrow-to-tray glyph, not the word "Download"). No other controls.
+  1. Read the 64px top bar.
+  2. Read the top of the options column.
+- **Expect:** Top bar, left: `"← Back to document"`. Right: one primary button **"⭳ Export PDF"** (with the down-arrow-to-tray glyph, not the word "Download"). There is no "Preview" button and no other control. The options column starts with the heading **"Export notes"** and the subtitle `"A PDF of your highlights, notes and AI answers, page by page. Ticked messages are the ones a note keeps."`
 - **Watch:** The primary button's glyph is a literal character in the source — a font substitution that renders it as a box is a visible copy failure.
 
-### SHARE-106 - Back closes the view and clears it
-**P1** * Functional * `src/app.js:2874 openExport()`
+### SHARE-106 - Back closes the view, clears it and restores the window title
+**P1** * Functional * `src/app.js:3571-3574 openExport()`
 
-- **Pre:** Export view open, with toggles changed from their defaults.
+- **Pre:** Export view open for a few seconds (so the tab title reads `"… — notes"`, SHARE-139), with Include rows and Page size changed from their defaults.
 - **Steps:**
   1. Click `"← Back to document"`.
-  2. Inspect `#exportRoot` in the elements panel.
-- **Expect:** The view closes, the app is exactly as it was (same page, same selected note, same scroll), and `#exportRoot` is both `hidden` **and** empty (`innerHTML` cleared). Pressing **Escape** does **not** close the view — there is no key handler; the Back button (or Export → cancel print) is the only exit.
-- **Watch:** Leaving the sheet in the DOM keeps a full copy of every screenshot in memory and makes `mathRoots()` keep considering `#exportRoot`.
+  2. Inspect `#exportRoot` and `<head>` in the elements panel, and read the browser tab title.
+- **Expect:** The view closes, the app is exactly as it was (same page, same selected note, same scroll), and `#exportRoot` is both `hidden` **and** empty (`innerHTML` cleared). The `<style id="exPageSize">` element is gone from `<head>`, and the tab title is back to what it was before the export opened (`"PairedX — Source-Linked AI Reading Workspace"`). Pressing **Escape** does **not** close the view — there is no key handler; the Back button is the only exit.
+- **Watch:** Leaving the sheet in the DOM keeps a full copy of every screenshot in memory and makes `mathRoots()` keep considering `#exportRoot`; leaving `#exPageSize` behind would force its paper size on any later print.
 
-### SHARE-107 - Default include state is everything on, layout Detailed
-**P0** * State * `src/app.js:2845 exState`, `src/app.js:2855-2867 openExport()`
+### SHARE-107 - Defaults: every Include row on, Page size Letter
+**P0** * State * `src/app.js:3547 exState`, `src/app.js:3556-3566 openExport()`
 
 - **Pre:** Fresh page load, export view opened for the first time.
 - **Steps:**
-  1. Read the five **Include** rows and the two **Layout** cards.
-- **Expect:** Under the uppercase label **"Include"**, five rows in this exact order with these exact labels: **Comments**, **Linked text**, **AI responses**, **Screenshots**, **Visuals** — each with a filled blue check box and a line icon. Under **"Layout"**, **Detailed** is selected (blue border, blue focus ring, filled radio) and **Compact** is not.
-- **Watch:** `exState` is a module-level constant, not persisted — so a reload always returns to all-on/Detailed, but *within a session* the choices stick (see SHARE-121).
+  1. Read the **Include** rows and the **Page size** select.
+- **Expect:** Under the uppercase label **"Include"**, five rows in this exact order with these exact labels: **Highlights and passages**, **Your notes and questions**, **AI answers**, **Screenshots**, **Generated visuals** — each with a filled blue check box and a line icon (link, speech bubble, sparkle, camera, bar chart). Under **"Page size"**, a select showing **Letter**, with **A4** as the only other option. There is no Layout choice and no Style select.
+- **Watch:** `exState` is a module-level constant, not persisted — so a reload always returns to all-on / Letter, but *within a session* the choices stick (see SHARE-121).
 
-### SHARE-108 - Unticking Comments removes only comments
-**P0** * Functional * `src/app.js:2877 openExport()`, `src/app.js:2896 buildSheet()`
+### SHARE-108 - Unticking "Your notes and questions" removes only your notes
+**P0** * Functional * `src/app.js:3578 openExport()`, `src/app.js:3632 exportNote()`
 
-- **Pre:** Export view open, sheet showing at least one comment and one AI answer.
+- **Pre:** Export view open, sheet showing at least one note with both a comment and an AI answer, and one free point comment with text and nothing else.
 - **Steps:**
-  1. Click the **Comments** row.
-- **Expect:** The check box empties immediately and the sheet rebuilds without a visible reload flash. Every `.ex-comment` block (avatar, actor name, date · time, text) disappears; AI responses, quotes, screenshots and visuals remain. Any note that had *only* comments now shows a `—` placeholder in its right column — or vanishes entirely if it also had nothing on the left.
-- **Watch:** Whole-row clicks must toggle, not just the box. And an item whose left and right are both empty must be removed *and* not consume a number (`n--`, `src/app.js:2900`).
+  1. Click the **Your notes and questions** row.
+- **Expect:** The check box empties immediately and the sheet rebuilds without a visible reload flash. Every block labelled **"You"** (small grey capitals, grey bar) disappears; AI answers, passages, screenshots and visuals remain. The free point comment disappears entirely, and the count in the header line (`… · N notes · …`) drops by one. Every remaining note keeps its own number — nothing renumbers.
+- **Watch:** Whole-row clicks must toggle, not just the box. A note left with nothing to show must not leave an empty numbered row behind.
 
-### SHARE-109 - Unticking Linked text removes quotes but keeps the note
-**P1** * Functional * `src/app.js:2893 buildSheet()`
+### SHARE-109 - Unticking "Highlights and passages" removes the source text but keeps the notes
+**P1** * Functional * `src/app.js:3627-3630 exportNote()`
 
-- **Pre:** Export view open, sheet showing a blue linked-text quote and a yellow highlight quote.
+- **Pre:** Export view open, sheet showing a yellow highlight with nothing written under it, a blue linked-text note with a comment, and a screenshot note.
 - **Steps:**
-  1. Click **Linked text**.
-- **Expect:** Both the blue `Linked text` block and the yellow `Highlight` block disappear from the left column; the location line (`1  Page 3 · 3.1 …`) and the right column stay. Screenshot notes are unaffected.
-- **Watch:** Highlights and linked text share one toggle — that is intentional (`hasShot` is the only branch), so a request to separate them is a feature, not a bug.
+  1. Click **Highlights and passages**.
+- **Expect:** Both quote blocks (yellow bar and teal bar) disappear. The linked-text note stays, under its page heading and with its number, showing only its **"You"** block; the bare highlight disappears entirely because nothing is left. Screenshot notes are unaffected.
+- **Watch:** Highlights and other passages share one toggle — that is intentional, so a request to separate them is a feature, not a bug.
 
-### SHARE-110 - Unticking AI responses removes them and their chips
-**P1** * Functional * `src/app.js:2897 buildSheet()`
+### SHARE-110 - AI answers: the label, and unticking them
+**P1** * Functional * `src/app.js:3633-3636 exportNote()`
 
-- **Pre:** Sheet showing an AI answer with provenance chips.
+- **Pre:** Sheet showing one AI answer given with web search on and one given with it off.
 - **Steps:**
-  1. Click **AI responses**.
-- **Expect:** Every `AI response · OpenRouter` block (heading, markdown body, and the chip row underneath) disappears. Comments and generated visuals stay.
-- **Watch:** With the toggle **on**, only non-pending, non-errored answers appear — an answer still streaming, or one that errored, is silently excluded from the packet by design.
+  1. Read the label above each answer.
+  2. Click **AI answers**.
+- **Expect:** Step 1: the label reads **"AI · used web search"** for the answer whose sources include `Used web search`, and just **"AI"** for the other — small violet capitals, with a violet bar to the left of the answer. The body renders as formatted text (paragraphs, lists, bold, tables), not raw markdown. There is no avatar, provider name, model, timestamp or provenance chip. Step 2: every AI block disappears; your notes and generated visuals stay.
+- **Watch:** With the toggle **on**, only finished answers appear — an answer still pending, or one that errored, is silently left out by design.
 
-### SHARE-111 - Unticking Screenshots removes the whole screenshot note
-**P0** * Functional * `src/app.js:2888-2889 buildSheet()`
+### SHARE-111 - Unticking Screenshots removes the image but keeps what is written under it
+**P0** * Functional * `src/app.js:3626 exportNote()`
 
-- **Pre:** Sheet showing a screenshot note that also has a comment on it.
+- **Pre:** Sheet showing a screenshot note with a comment on it, and a second screenshot note with nothing written under it.
 - **Steps:**
-  1. Note the item numbers.
+  1. Note both numbers.
   2. Click **Screenshots**.
-- **Expect:** The entire item disappears — image, location line, **and its comment** — because a `source_type === 'screenshot'` annotation returns early before anything else is considered. All later items renumber to close the gap.
-- **Watch:** This is asymmetric with the other toggles (which remove only their own block) and surprises testers. Confirm the renumbering is contiguous with no skipped number.
+- **Expect:** The first note stays, with the same number, showing only its **"You"** comment; its image is gone. The second note, left with nothing, disappears entirely. No other note changes number.
+- **Watch:** Turning off the image must not take the note's comments and answers with it, and numbers come from the notes themselves (SHARE-118), so a gap is expected and correct.
 
-### SHARE-112 - Unticking Visuals removes generated images
-**P1** * Functional * `src/app.js:2898 buildSheet()`
+### SHARE-112 - Generated visuals: the label, and unticking them
+**P1** * Functional * `src/app.js:3637-3639 exportNote()`
 
-- **Pre:** Sheet showing a generated visual with the `Approximate` badge.
+- **Pre:** Sheet showing a generated image visual whose message carries the approximation note (the `Approximate` badge on its card), and one without.
 - **Steps:**
-  1. Click **Visuals**.
-- **Expect:** Every `Generated visual` block — the heading, the framed image, and the amber **"Approximate"** badge — disappears. Screenshots (a different type) are unaffected.
-- **Watch:** Verify that a generated **ASCII diagram** (which has no `image`) is already excluded regardless of this toggle: `buildSheet()` requires `m.image`.
+  1. Read both labels.
+  2. Click **Generated visuals**.
+- **Expect:** Step 1: violet-barred blocks labelled **"AI visual · approximate"** and **"AI visual"**, each with the framed image. Step 2: every "AI visual" block disappears. Screenshots (a different type) are unaffected.
+- **Watch:** A generated **ASCII diagram** (which has no `image`) is left out regardless of this toggle — `exportNote()` requires `m.image`.
 
 ### SHARE-113 - Turning everything off shows the empty-state copy
-**P1** * Copy * `src/app.js:2903 buildSheet()`, `src/styles.css:353 .empty`
+**P1** * Copy * `src/app.js:3662 buildSheet()`, `src/styles.css:523 .empty`
 
 - **Pre:** Export view open with notes present.
 - **Steps:**
   1. Untick all five Include rows.
-- **Expect:** The sheet keeps its header (document name and `Exported on …`) and shows exactly `"Nothing selected to export. Toggle include options or add notes."`, centred, muted, 13px, with generous padding.
-- **Watch:** The date header must remain — a completely blank sheet reads as a crash.
+- **Expect:** The sheet keeps its header (the title, and `<file name> · 0 notes · Exported <date>`) and shows exactly `"Nothing selected to export. Turn on an Include option, or add notes."`, centred, muted, 13px, with generous padding. No `Page N` heading remains.
+- **Watch:** The header must remain — a completely blank sheet reads as a crash.
 
 ### SHARE-114 - A document with no notes shows the same empty state
-**P1** * Edge * `src/app.js:2885-2903 buildSheet()`
+**P1** * Edge * `src/app.js:3646-3662 buildSheet()`
 
 - **Pre:** A freshly opened PDF with zero notes.
 - **Steps:**
   1. Open the export view.
-- **Expect:** Header renders (document name + `Exported on <today>`), and below it `"Nothing selected to export. Toggle include options or add notes."` with all five toggles still ticked.
-- **Watch:** A free point comment with no text and no replies also produces nothing (`!left.length && !right.length`) — verify it does not leave an empty numbered row.
+- **Expect:** The header renders (title, then `<file name> · 0 notes · Exported <today>`), and below it `"Nothing selected to export. Turn on an Include option, or add notes."` with all five rows still ticked.
+- **Watch:** A free point comment with no text and no replies also produces nothing — verify it leaves neither an empty numbered row nor a `Page N` heading with nothing under it.
 
-### SHARE-115 - Compact layout collapses to a single column
-**P1** * Visual * `src/app.js:2866`, `src/app.js:2901`, `src/styles.css:419-420`
-
-- **Pre:** Export view open, Detailed selected.
-- **Steps:**
-  1. Click the **Compact** card.
-- **Expect:** The radio moves to Compact (blue ring on the Compact card, plain border on Detailed), and every `.ex-item` switches from a two-column `1fr 1fr` grid with 24px gap to a single column with 8px gap — the excerpt/screenshot stacks **above** the comments and replies instead of beside them. Content itself is unchanged; nothing is dropped.
-- **Watch:** The card's `small` text promises `"Condensed view with minimal content."` but Compact only changes the grid — no content is actually removed. Flag the copy mismatch if a tester reports it.
-
-### SHARE-116 - Toggle and radio states are visually unambiguous
-**P2** * Visual * `src/styles.css:404-413`
+### SHARE-116 - Include rows show their state unambiguously
+**P2** * Visual * `src/styles.css:590-593`
 
 - **Pre:** Export view open.
 - **Steps:**
   1. Toggle each Include row on and off.
-  2. Switch between Detailed and Compact.
-- **Expect:** A ticked row shows a filled blue 22px rounded box with a white `✓`; unticked shows an empty box with a `--line` border (the `✓` glyph is present but invisible against the background). The selected layout card has a blue border plus a 3px `--blue-weak` ring, and its radio dot fills as a blue ring with a white centre. All four states are distinguishable in greyscale.
-- **Watch:** Relying on colour alone here fails `15-accessibility.md`; the box fill plus the ring gives a non-colour cue.
+- **Expect:** A ticked row shows a filled blue 22px rounded box with a white `✓`. An unticked row shows a box with no fill and a `--line` border. The two states are distinguishable in greyscale.
+- **Watch:** An unticked box shows no `✓` at all (`.ex-chk:not(.on) .box` makes it transparent). A `✓` in an unticked box makes it read as ticked: file it.
 
-### SHARE-117 - The sheet header shows the document and today's date
-**P1** * Copy * `src/app.js:2884 buildSheet()`
+### SHARE-117 - The sheet header: title, file name, note count and date
+**P1** * Copy * `src/app.js:3658-3660 buildSheet()`, `src/app.js:3588 paperTitle()`
 
-- **Pre:** Export view open on `paper-a.pdf`.
+- **Pre:** The bundled sample, `BERT — Devlin et al. 2019 (NAACL).pdf`, with its 12 seeded notes. Its PDF carries the title "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding".
 - **Steps:**
-  1. Read the top of the preview sheet.
-- **Expect:** An `<h2>` with the document's full name exactly as it appears in the library (HTML-escaped — a name containing `<` or `&` must render literally), and beneath it `Exported on <Month D, YYYY>` in the browser's locale long-date form (e.g. `Exported on July 24, 2026`), separated from the body by a hairline rule.
-- **Watch:** The date is computed at `buildSheet()` time, so it re-renders on every toggle — check it does not shift across a midnight boundary mid-session in a way that confuses a tester.
+  1. Open the export view and read the top of the preview sheet right away, then again a moment later.
+- **Expect:** An `<h1>` with the paper's own title, `BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding`. Beneath it one muted line: `BERT — Devlin et al. 2019 (NAACL).pdf · 12 notes · Exported <Month D, YYYY>` (the browser's locale long-date form, e.g. `December 11, 2026`), separated from the body by a hairline rule. With exactly one note the count reads `1 note`. Text is HTML-escaped — a file name containing `<` or `&` renders literally.
+- **Watch:** For an instant the `<h1>` shows the file name without `.pdf`, then switches to the PDF's title once it has been read. A flash is fine; a header stuck on the file name for a paper with a good title is not (SHARE-137). The date is computed at every rebuild, so it re-renders on each toggle.
 
-### SHARE-118 - Items are numbered and located
-**P1** * Functional * `src/app.js:2885`, `src/app.js:2901 buildSheet()`
+### SHARE-118 - Notes are grouped by page and keep their own numbers
+**P1** * Functional * `src/app.js:3649-3661 buildSheet()`, `src/app.js:3643 exportNote()`
 
-- **Pre:** Notes spread across pages 1, 3 and 7, two of them on page 3.
+- **Pre:** The bundled sample with its 12 seeded notes (notes on pages 1, 2, 3, 4, 5 and 8; on page 4, note 9 was made before note 8).
 - **Steps:**
-  1. Read every item's location line.
-- **Expect:** Items are sorted by page, then by anchor position within the page. Each carries a violet circular number badge starting at **1** and incrementing with no gaps, followed by `Page N` and, when a section was detected, ` · <section title>` (e.g. `Page 3 · 3.1 Pre-training BERT`). Notes with no detected section show just `Page N`.
-- **Watch:** The counter increments *before* the empty-item check and is decremented on skip — a refactor that forgets the `n--` leaves gaps in the numbering.
+  1. Read the sheet top to bottom.
+  2. Untick **Highlights and passages** and **Your notes and questions**, then read the sheet again.
+- **Expect:** Small, muted, uppercase page headings — `Page 1`, `Page 2`, `Page 3`, `Page 4`, `Page 5`, `Page 8` — each once, in page order, with that page's notes under it in number order: 1-4, 5, 6-7, 8-9, 10-11, 12. Each note carries its own number in a small bold muted column on the left — the same number as its pin on the page and its card in the notes panel. There is no `Page N · <section>` line, no "Highlight" / "Linked text" label, no avatar, name or timestamp. In step 2 the notes left with nothing to show disappear: the sheet keeps notes 2, 3, 4 under `Page 1`, 6 under `Page 3`, 11 under `Page 5` and 12 under `Page 8`; the `Page 2` and `Page 4` headings go; the header says `6 notes`; and the numbers keep their gaps — nothing is renumbered from 1.
+- **Watch:** Sorting by creation time instead of number would put 9 before 8 on page 4; a counter instead of the note's own number would renumber after every toggle.
 
-### SHARE-119 - Highlights and linked text are labelled and coloured differently
-**P1** * Visual * `src/app.js:2893 buildSheet()`, `src/styles.css:425-426`
+### SHARE-119 - A highlight is shown as is; any other passage is shortened
+**P1** * Visual * `src/app.js:3613-3617 shortened()`, `src/app.js:3627-3630 exportNote()`, `src/styles.css:605-606`
 
-- **Pre:** One yellow highlight note and one blue linked-text note.
+- **Pre:** On one page, a yellow highlight over a whole paragraph (well over 240 characters) and a blue Note on another paragraph of similar length, neither with anything ticked. A screenshot note.
 - **Steps:**
-  1. Compare the two left columns.
-- **Expect:** The yellow-highlight note's sub-label reads **"Highlight"** and its quote block has a pale yellow background (`#FEF9C3`) with an amber left rule. The other reads **"Linked text"** with a pale blue background (`#EFF6FF`) and a blue left rule. Both use the serif quote face. A screenshot note reads **"Screenshot"** above a bordered image.
-- **Watch:** The label is chosen purely by `a.hlColor === 'yellow'` — adding a third highlight colour without touching `buildSheet()` silently labels it "Linked text".
+  1. Compare the two passages in the sheet with the same text on the page.
+- **Expect:** The highlight shows its whole text, in the serif face, with a yellow (amber) bar on the left. The Note's passage has a teal bar, slightly lighter text, and is cut at a word boundary after at most 240 characters, ending ` …`. Neither carries a label. The screenshot note shows its image in a thin rounded frame, also with no label.
+- **Watch:** The choice depends only on `a.hlColor === 'yellow'` — adding a third highlight colour without touching `exportNote()` silently treats it as a passage and shortens it.
 
-### SHARE-120 - Preview is informational; Page size and Style are inert
-**P2** * Functional * `src/app.js:2868-2869`, `src/app.js:2875 openExport()`
+### SHARE-120 - The Page size select sets the paper the export prints on
+**P1** * Functional * `src/app.js:3565-3566`, `src/app.js:3571-3572`, `src/app.js:3577 openExport()`
 
 - **Pre:** Export view open.
 - **Steps:**
-  1. Click **"Preview"**.
-  2. Change **Page size** from `A4` to `Letter`.
-  3. Change **Style** from `Clean` to `Minimal`.
-  4. Watch the sheet after each.
-- **Expect:** "Preview" only shows the toast `"Live preview shown on the right."` — the preview is already live. The two `<select>` elements render with the options `A4` / `Letter` and `Clean` / `Minimal`, are keyboard operable, and currently have **no wired effect**: the sheet does not change, and the printed output uses the fixed `@page{margin:12mm}` either way.
-- **Watch:** Record this as the known state. If a tester files "Letter does nothing", it is accurate — the controls are placeholders. Any change that wires them must update this check and SHARE-125.
+  1. In the elements panel, find `<style id="exPageSize">` in `<head>` and read it.
+  2. Change **Page size** to **A4** with the keyboard (Tab to it, arrow keys), then back to **Letter** with the mouse.
+  3. Watch the preview sheet after each change.
+- **Expect:** The style holds `@page{size:letter}` by default, `@page{size:A4}` after choosing A4, and `@page{size:letter}` again after choosing Letter. The select is keyboard operable. The on-screen sheet does not change — the size applies to printing and to the Mac app's PDF (SHARE-125, SHARE-141).
+- **Watch:** Only one `#exPageSize` element may exist; re-opening the export after Back must not stack a second one.
 
-### SHARE-121 - Toggle choices persist while the app stays loaded
-**P2** * State * `src/app.js:2845 exState`
+### SHARE-121 - Choices persist while the app stays loaded
+**P2** * State * `src/app.js:3547 exState`
 
 - **Pre:** Export view open.
 - **Steps:**
-  1. Untick **Screenshots**, choose **Compact**, click `"← Back to document"`.
+  1. Untick **Screenshots**, choose **A4**, click `"← Back to document"`.
   2. Re-open the export view.
   3. Reload `/app.html` and open it again.
-- **Expect:** After step 2 the view re-opens with Screenshots still unticked and Compact still selected (`exState` lives in module scope). After the reload in step 3 it resets to all-on / Detailed — the choices are deliberately **not** persisted to `localStorage`.
+- **Expect:** After step 2 the view re-opens with Screenshots still unticked and A4 still selected, and the `@page` rule says A4 (`exState` lives in module scope). After the reload in step 3 it resets to all-on / Letter — the choices are deliberately **not** persisted to `localStorage`.
 - **Watch:** If someone adds `exState` to the saved state, a stale "everything off" from a previous session would greet the user with the empty-state copy and look like a bug.
+
+### SHARE-136 - Ticked messages are the only ones a note keeps
+**P0** * Functional * `src/app.js:3621-3645 exportNote()`
+
+- **Pre:** The bundled sample with its 12 seeded notes: note 3 has its AI answer ticked ("show on card"), note 4 its generated visual, and note 6 (a screenshot) one of its two AI answers. Note 2 has nothing ticked. All Include rows on.
+- **Steps:**
+  1. Open the export view and read notes 2, 3, 4 and 6.
+  2. Go back, tick the "show on card" box of note 2's AI answer, and reopen the export.
+  3. Untick it again and reopen.
+  4. Untick **AI answers** in the Include list and read note 3.
+- **Expect:** Step 1: note 2 shows its passage `GLUE` (teal bar), then **"You"** with the question and **"AI"** with the answer. Note 3 shows only its ticked AI answer — not the `SQuAD v1.1` passage and not the question. Note 4 shows only its **"AI visual"** (the Pretraining Timeline image) — not its 2,135-character passage and not its comment. Note 6 shows its screenshot, then only the ticked answer, labelled **"AI · used web search"** — not its two questions or its other answer. Step 2: note 2 shows only its AI answer. Step 3: note 2 is back to passage, question and answer. Step 4: note 3 disappears from the sheet — it does not fall back to its passage.
+- **Watch:** The ticked notes must show the same messages as their collapsed cards in the notes panel. A screenshot note is the one exception that keeps its source: its image stays above the ticked messages.
+
+### SHARE-137 - The title comes from the PDF only when it reads like a title
+**P1** * Functional * `src/app.js:3588-3594 paperTitle()`
+
+- **Pre:** Copies of `paper-a.pdf` whose Title metadata is set (e.g. `exiftool -Title="…" copy.pdf`) to: (a) `Attention Is All You Need`; (b) `Draft two`; (c) `Final camera ready.pdf`; (d) `Microsoft Word - Final Paper`; (e) `Untitled draft for review`; (f) `chapter three main.tex`; and (g) one with no Title at all.
+- **Steps:**
+  1. Open each, open the export view, wait a moment and read the sheet's title.
+- **Expect:** (a) shows `Attention Is All You Need`. Every other copy shows its file name without `.pdf`: (b) has fewer than 3 words, (c) and (f) end in a file extension (`.pdf`, `.doc`, `.docx`, `.tex`), (d) starts with "Microsoft Word", (e) starts with "untitled" (any case), (g) has none. The muted line below always names the file itself. Runs of spaces in a metadata title collapse to one.
+- **Watch:** Many PDFs carry junk titles of three or more words (an internal job name, a DOI with spaces); those are shown, because the check screens out only the patterns above. Record the exact Title string if one reads badly.
+
+### SHARE-138 - Passages read as prose: line breaks and split words are joined
+**P1** * Functional * `src/app.js:3597-3612 paperWords()`, `flowText()`
+
+- **Pre:** The bundled sample (16 pages) with its seeded notes. For step 3, a paper of your own.
+- **Steps:**
+  1. Open the export view, wait a moment, and read notes 5 and 7.
+  2. Compare them with the same passages on pages 2 and 3.
+  3. On your own paper, add Notes on passages with: a word broken at a line end (`prob-` / `lem`); a hyphenated compound broken at its hyphen (`attribute-` / `based`); and a hyphen left hanging before "and", "or", "to" or "nor" at a line end (`tube-` / `or sheet-like`). Export.
+- **Expect:** No passage keeps the paper's line breaks; lines run on with single spaces. Note 7 (a highlight) reads `… A=12, Total Parameters=110M) …` — `Param-`/`eters` is joined because the paper uses "Parameters" whole. Note 5 reads `The code and pre-trained models are available at …` (`mod-`/`els` joined; `pre-trained`, hyphenated mid-line, is untouched). In step 3: `problem` is joined, `attribute-based` keeps its hyphen with no space, and `tube- or sheet-like` keeps the hyphen and the space.
+- **Watch:** (1) The first build, before the paper's words are read, shows split words as `Param-eters`; the sheet rebuilds a moment later — export after that. (2) A word the paper never uses whole keeps its hyphen (if "critical" appears nowhere else, note 10's `criti-cal` stays so). That follows the rule. (3) A URL broken across lines gets a space at the break (note 5: `https://github.com/ google-research/bert.`). (4) For papers over 80 pages only the pages that have notes are read, so expect a few more hyphenated splits there.
+
+### SHARE-139 - The window title names the notes while the export is open
+**P2** * Functional * `src/app.js:3573-3574`, `src/app.js:3582-3585 openExport()`
+
+- **Pre:** The bundled sample, in Chrome.
+- **Steps:**
+  1. Read the tab title, then open the export view and read it again after a moment.
+  2. Click **"⭳ Export PDF"**, choose **Save as PDF** and read the suggested file name. Save, then open the file's document properties (Acrobat: File → Properties; Preview: Tools → Show Inspector).
+  3. Click `"← Back to document"`.
+  4. Open the export on a long paper (40-80 pages, just opened) and click Back at once. Wait a few seconds.
+- **Expect:** Step 1: the tab title changes from `"PairedX — Source-Linked AI Reading Workspace"` to `"BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding — notes"` — the sheet's title (SHARE-117) plus ` — notes` with an em dash. Step 2: the suggested name is built from that title, and the PDF's Title is that string. Step 3: the tab title is restored.
+- **Watch:** Step 4: the title is set only after the paper's words have been read; if the view has been closed by then it is left alone. A tab title still reading `"… — notes"` after the view has closed is a regression.
 
 ---
 
 ## 10. The printed packet
 
-### SHARE-122 - Export PDF opens the browser print dialog
-**P0** * Functional * `src/app.js:2876 openExport()`
+### SHARE-122 - In a browser, Export PDF opens the print dialog
+**P0** * Functional * `src/app.js:3576 openExport()`
 
-- **Pre:** Export view open with content in the sheet.
+- **Pre:** Export view open in a browser (not PairedX for Mac — see SHARE-140) with content in the sheet.
 - **Steps:**
   1. Click **"⭳ Export PDF"**.
-- **Expect:** The browser's native print dialog opens (`window.print()`). Choosing **Save as PDF** (Chromium/Safari) or **Print to File** (Firefox) produces a PDF of the sheet. Cancelling returns to the export view unchanged, with the toggles as they were.
-- **Watch:** There is no in-app PDF generator — this *is* the export. On iOS Safari the print sheet is the share sheet; confirm the flow still ends in a saveable PDF.
+- **Expect:** The browser's native print dialog opens (`window.print()`). Choosing **Save as PDF** (Chromium/Safari) or **Print to File** (Firefox) produces a PDF of the sheet. Cancelling returns to the export view unchanged, with the options as they were.
+- **Watch:** In a browser there is no in-app PDF generator — this *is* the export. On iOS Safari the print sheet is the share sheet; confirm the flow still ends in a saveable PDF.
 
 ### SHARE-123 - Printing hides the app and the options column
-**P0** * Visual * `src/styles.css:436-438`
+**P0** * Visual * `src/styles.css:620-623`
 
 - **Pre:** Export view open. Use the print **preview** to inspect without printing.
 - **Steps:**
   1. Open the print preview.
-- **Expect:** The preview shows **only** the sheet: the three-pane app (`#app`), the export header (`.ex-top`), the options column (`.ex-opts`), the SVG connector layer (`#connectors`) and the toast stack (`#toasts`) are all `display:none`. The sheet loses its card chrome (no shadow, no border, no radius, no max-width) and fills the page.
-- **Watch:** Any new fixed-position UI added to the app must be added to this hide-list or it will print on top of the packet. Note `#modalRoot` is **not** hidden — printing with a modal open would print the modal.
+- **Expect:** The preview shows **only** the sheet: the three-pane app (`#app`), the export top bar (`.ex-top`), the options column (`.ex-opts`), the SVG connector layer (`#connectors`) and the toast stack (`#toasts`) are all `display:none`. The sheet loses its card chrome (no shadow, no border, no radius, no padding, no max-width) and fills the page.
+- **Watch:** Any new fixed-position UI added to the app must be added to this hide-list or it will print on top of the notes. Note `#modalRoot` is **not** hidden — printing with a modal open would print the modal.
 
-### SHARE-124 - Background colours print faithfully
-**P1** * Visual * `src/styles.css:434-435`
+### SHARE-124 - The coloured bars print in colour
+**P1** * Visual * `src/styles.css:618-619`
 
-- **Pre:** A sheet containing a yellow highlight quote, a blue linked-text quote, provenance chips, and violet number badges.
+- **Pre:** A sheet containing a yellow highlight, another passage, a comment and an AI answer. Chrome, with "Background graphics" left at its default.
 - **Steps:**
-  1. Open the print preview in Chrome with "Background graphics" left at its default.
-- **Expect:** The yellow and blue quote backgrounds, the chip pills and the violet number badges all render in colour — `#exportView, #exportView *` set `-webkit-print-color-adjust:exact; print-color-adjust:exact`, which overrides Chrome's default of dropping backgrounds.
-- **Watch:** Without this the packet prints as unreadable white-on-white quote blocks. Verify in Chrome specifically; Firefox and Safari behave differently by default.
+  1. Open the print preview.
+- **Expect:** The amber bar beside the highlight, the teal bar beside the passage, the grey bar beside your note, and the violet bar and violet "AI" label of the answer all print in colour — `#exportView, #exportView *` set `-webkit-print-color-adjust:exact; print-color-adjust:exact`.
+- **Watch:** If the bars print grey, highlights can no longer be told from other passages. Verify in Chrome specifically; Firefox and Safari behave differently by default.
 
-### SHARE-125 - Page margins are fixed at 12 mm regardless of the Page size control
-**P2** * Visual * `src/styles.css:432`
+### SHARE-125 - The printed paper follows Page size; margins stay fixed
+**P1** * Visual * `src/app.js:3572`, `src/styles.css:616`
 
-- **Pre:** Export view open.
+- **Pre:** Export view open in Chrome.
 - **Steps:**
-  1. Print-preview with **A4** selected in the sidebar, then with **Letter**.
-  2. Also switch the *browser's* own paper size between A4 and Letter.
-- **Expect:** The CSS `@page{margin:12mm}` applies in both cases; the sidebar control changes nothing (see SHARE-120). Changing the **browser's** paper size does reflow the packet correctly with the same 12 mm margin.
-- **Watch:** A margin change interacts with `break-inside:avoid` — re-run SHARE-126 after any margin edit.
+  1. Choose **Letter**, open the print preview and note the paper size.
+  2. Close it, choose **A4**, and preview again.
+- **Expect:** Step 1 prints on US Letter (8.5 × 11 in), step 2 on A4 (210 × 297 mm) — the `@page{size}` rule from the Page size select (SHARE-120). Margins are 16 mm top and bottom and 18 mm left and right on both. While the page sets a size, Chrome may hide or lock its own paper-size option.
+- **Watch:** A margin change interacts with `break-inside:avoid` — re-run SHARE-126 after any margin edit. Engines that ignore `@page{size}` print on the dialog's paper instead; record which (`16-cross-browser-and-platform.md`).
 
-### SHARE-126 - Items never split across a page break
-**P1** * Visual * `src/styles.css:440`
+### SHARE-126 - Short notes stay whole; long ones may continue on the next page
+**P1** * Visual * `src/styles.css:601-603`, `src/app.js:3642 exportNote()`
 
-- **Pre:** A document with 15+ notes so the packet runs to 3+ printed pages, including one item with a tall screenshot.
+- **Pre:** A document with 15+ notes so the export runs to 3+ printed pages, including a highlight with nothing under it, a note with a long AI answer, and a note with a tall screenshot and nothing under it.
 - **Steps:**
   1. Page through the print preview.
-- **Expect:** No `.ex-item` is cut in half by a page break — each starts on a page that can hold it (`break-inside:avoid`). An item taller than a full page is the one legitimate exception; it must still be readable, not clipped.
-- **Watch:** A very tall screenshot plus a long AI answer in Detailed (two-column) layout is the case most likely to overflow. Compare against Compact.
+- **Expect:** A note with nothing written under it and a passage of 600 characters or less is never cut by a page break (`.ex-note{break-inside:avoid}`). A note with notes under it, or with a longer passage, may start at the bottom of one page and continue on the next (`.ex-note.long{break-inside:auto}`), so a long answer does not leave a half-empty page behind it. A `Page N` heading is never the last line on a page — it always sits with the first note under it (`break-after:avoid`). A note taller than a full page is the one exception to "stays whole"; it must still be readable, not clipped.
+- **Watch:** Content clipped at a page break, or a run of near-empty pages before each long note, means the `.long` class is missing.
 
 ### SHARE-127 - Print type scale is smaller than on screen
-**P2** * Visual * `src/styles.css:439-450`
+**P2** * Visual * `src/styles.css:623-630`
 
 - **Pre:** Print preview open.
 - **Steps:**
   1. Compare the preview against the on-screen sheet.
-- **Expect:** The whole packet shrinks for print: base 9.5px/1.4, document title 15px, date line 9px, location line 10.5px, number badge 16px, sub-labels 8.5px, quotes 9px, chips/tags 8px. Everything remains legible; nothing overlaps or is clipped.
-- **Watch:** Adding a new element to the sheet without a print rule leaves it at screen size, which visually shouts on the page.
+- **Expect:** The whole sheet shrinks for print: body 10pt with 1.45 line height, title 16pt, the file-name line 8.5pt, page headings 8pt, note numbers 8pt, passages 9.5pt, the "You" / "AI" labels 7pt, answer text 10pt. Everything remains legible; nothing overlaps or is clipped.
+- **Watch:** Adding a new element to the sheet without a print rule leaves it at screen size, which stands out on the page.
 
-### SHARE-128 - Images fit the printed page width
-**P1** * Visual * `src/styles.css:427`
+### SHARE-128 - Images fit the printed page
+**P1** * Visual * `src/styles.css:613`
 
-- **Pre:** A packet containing a very wide screenshot (a full-page capture) and a tall generated image.
+- **Pre:** A sheet containing a very wide screenshot (a full-page capture) and a tall generated image.
 - **Steps:**
-  1. Print-preview in both Detailed and Compact.
-- **Expect:** `.ex-shot img{width:100%}` keeps every image inside its column — nothing bleeds past the page margin, and in Detailed the images fit the half-width column.
+  1. Print-preview it.
+- **Expect:** `.ex-shot` is at most 440px wide and `.ex-shot img{width:100%}` fills it, so every image sits inside the margins, indented under its note number. Nothing bleeds past the page edge.
 - **Watch:** An image wider than the page is the most common cause of a blank second page in the printed PDF.
 
 ### SHARE-129 - Math in the packet typesets before printing
-**P1** * Edge * `src/app.js:2066-2081 mathRoots()`, `src/app.js:2905 buildSheet()`
+**P1** * Edge * `src/app.js:2731-2736 mathRoots()`, `src/app.js:3664 buildSheet()`
 
 - **Pre:** Online. A note with an AI answer containing `\[ … \]`.
 - **Steps:**
@@ -1356,13 +1393,36 @@
 - **Watch:** Printing within ~120 ms of opening the view (the `scheduleTypeset` debounce) can capture un-typeset LaTeX; if that happens, note it as a race, not a rendering failure.
 
 ### SHARE-130 - Printing from the read-only viewer includes the share banner
-**P2** * Regression * `src/styles.css:436`, `src/app.js:3300 applyReadOnly()`
+**P2** * Regression * `src/styles.css:620`, `src/app.js:4084 applyReadOnly()`
 
 - **Pre:** `paper-a.annotated.html` open, export view opened via the still-visible PDF export button (SHARE-077).
 - **Steps:**
   1. Open the print preview.
-- **Expect (document the behaviour):** `#roBanner` is **not** in the print hide-list and is `position:fixed;bottom:0;z-index:80`, so the dark `"Read-only annotated paper · … · made with PairedX"` strip renders over the printed packet (typically on the first page). Decide whether that is desirable attribution or an artefact.
-- **Watch:** If it is judged an artefact, the fix is one selector in the `@media print` block. Either way the packet's content underneath the strip must still be readable.
+- **Expect (document the behaviour):** `#roBanner` is **not** in the print hide-list and is `position:fixed;bottom:0;z-index:80`, so the dark `"Read-only annotated paper · … · made with PairedX"` strip renders over the printed notes (typically on the first page). Decide whether that is desirable attribution or an artefact.
+- **Watch:** If it is judged an artefact, the fix is one selector in the `@media print` block. Either way the content underneath the strip must still be readable.
+
+### SHARE-140 - In the Mac app, Export PDF saves through a save dialog
+**P0** * Functional * `src/app.js:3576 openExport()`, `desktop/macos/main.cjs:153-165`, `desktop/macos/reader.js:38-41`
+
+- **Pre:** PairedX for Mac with the bundled sample open; export view open.
+- **Steps:**
+  1. Click **"⭳ Export PDF"**. Read the dialog's title and the suggested name, then save into a folder.
+  2. Export again and choose the file you just saved.
+  3. Export again; if the dialog lets you finish with a name that does not end in `.pdf`, do so.
+  4. Export again and press **Cancel**.
+- **Expect:** No print dialog appears. Step 1: a save dialog titled **"Export notes"**, for PDF files, suggesting `<title> - notes.pdf` — the sheet's title (SHARE-117) with each run of `\ / : * ? " < > |` replaced by a space, then ` - notes.pdf` (a hyphen, not the em dash of the window title). After saving, a toast reads `"Saved <file name>"` and the file is there. Step 2: the dialog asks before replacing it. Step 3: nothing is written and an error toast reads `"Choose a filename ending in .pdf."`. Step 4: nothing is written and no toast appears.
+- **Watch:** For the sample the suggestion is `BERT Pre-training of Deep Bidirectional Transformers for Language Understanding - notes.pdf`: the colon is dropped and the spaces around it collapse to one. Two spaces in a row are a regression.
+
+### SHARE-141 - The Mac app's PDF has real, searchable text on the chosen paper
+**P0** * Functional * `desktop/macos/main.cjs:162 printToPDF()`
+
+- **Pre:** Two PDFs saved as in SHARE-140 from the bundled sample: one with Page size **A4**, one with **Letter**.
+- **Steps:**
+  1. Open one in Preview. Press ⌘F and search for a word from one of your notes, then a word from an AI answer.
+  2. Drag across a sentence of a passage, copy it, and paste into TextEdit.
+  3. Open Tools → Show Inspector in each file and read the page size.
+- **Expect:** Search finds both words and highlights them; the copied sentence pastes as text. The A4 file's pages are 210 × 297 mm, the Letter file's 8.5 × 11 in. The pages hold only the sheet, laid out as the print preview in SHARE-123 to SHARE-128 shows it, with the coloured bars, images and any typeset math.
+- **Watch:** The macOS print dialog turns the text into outlines — the reason the app writes the PDF itself through Chromium. A saved PDF whose words cannot be searched or selected means the export went through the print dialog again.
 
 ---
 
@@ -1458,15 +1518,21 @@ The website saves the PDF with its notes inside, in the format PairedX for Mac u
 | `importSharedHTML()` `src/app.js:279` | SHARE-084 - SHARE-094, SHARE-097 - SHARE-101 |
 | `applyNotesJSON()` merge `src/app.js:2316` | SHARE-089, SHARE-099, SHARE-100, SHARE-102 |
 | `sanitizeImportedNotes()` `src/app.js:2288-2314` | SHARE-019, SHARE-097 |
-| `exState` `src/app.js:2845` | SHARE-107, SHARE-121 |
-| `openExport()` `src/app.js:2846` | SHARE-104, SHARE-105, SHARE-106, SHARE-107, SHARE-120, SHARE-122 |
-| `buildSheet()` `src/app.js:2881` | SHARE-108 - SHARE-119, SHARE-129 |
-| `#exportRoot` / `#exportView` `app.html:128`, `src/styles.css:395-429` | SHARE-104, SHARE-106, SHARE-115, SHARE-116 |
-| `@media print` block `src/styles.css:431-451` | SHARE-123 - SHARE-128, SHARE-130 |
-| `"Nothing selected to export. Toggle include options or add notes."` | SHARE-113, SHARE-114 |
-| `"Export annotations"` / `"Create a clean PDF of comments, linked excerpts, AI replies, and screenshots."` | SHARE-104, SHARE-105 |
-| `"Detailed"` / `"Show excerpts, replies, and visuals."` / `"Compact"` / `"Condensed view with minimal content."` | SHARE-107, SHARE-115 |
-| `"Live preview shown on the right."` | SHARE-120 |
+| `exState` `src/app.js:3547` | SHARE-107, SHARE-121 |
+| `openExport()` `src/app.js:3548` | SHARE-104, SHARE-105, SHARE-106, SHARE-107, SHARE-120, SHARE-122, SHARE-139, SHARE-140 |
+| `#exPageSize` `@page{size}` `src/app.js:3571-3577` | SHARE-106, SHARE-120, SHARE-121, SHARE-125, SHARE-141 |
+| `paperTitle()` `src/app.js:3588` | SHARE-117, SHARE-137, SHARE-139 |
+| `paperWords()` / `flowText()` `src/app.js:3597-3612` | SHARE-138 |
+| `shortened()` / `exportNote()` `src/app.js:3613-3645` | SHARE-108 - SHARE-112, SHARE-118, SHARE-119, SHARE-126, SHARE-136 |
+| `buildSheet()` `src/app.js:3646` | SHARE-113, SHARE-114, SHARE-117, SHARE-118, SHARE-129 |
+| `#exportRoot` / `#exportView` `app.html:152`, `src/styles.css:580-613` | SHARE-104, SHARE-106, SHARE-116, SHARE-119 |
+| `@media print` block `src/styles.css:615-631` | SHARE-123 - SHARE-128, SHARE-130 |
+| `export-notes` `desktop/macos/main.cjs:153-165`, `exportNotes` `desktop/macos/reader.js:38-41` | SHARE-140, SHARE-141 |
+| `"Nothing selected to export. Turn on an Include option, or add notes."` | SHARE-113, SHARE-114 |
+| `"Export notes"` / `"A PDF of your highlights, notes and AI answers, page by page. Ticked messages are the ones a note keeps."` | SHARE-104, SHARE-105 |
+| `"Highlights and passages"` / `"Your notes and questions"` / `"AI answers"` / `"Screenshots"` / `"Generated visuals"` / `"Page size"` | SHARE-107 - SHARE-112, SHARE-120 |
+| `"You"` / `"AI"` / `"AI · used web search"` / `"AI visual"` / `"AI visual · approximate"` | SHARE-108, SHARE-110, SHARE-112, SHARE-136 |
+| `"Export notes"` save dialog / `"Saved …"` / `"Choose a filename ending in .pdf."` | SHARE-140 |
 | `"Opened … — N notes loaded. Keep annotating."` | SHARE-084, SHARE-085, SHARE-099 |
 | `"“…” isn’t a PairedX shared paper."` | SHARE-091, SHARE-094 |
 | `"Could not read the shared paper in “…”."` | SHARE-092 |

@@ -824,12 +824,12 @@
 - **Watch:** These are the only labels these icon-only buttons have — a dropped `title` makes the row unusable for anyone who does not already know the icons.
 
 ### SHELL-089 - Export-to-PDF button opens the export view
-**P1** * Functional * `src/app.js:2630 injectNotesButtons()`, `src/app.js:2846 openExport()`
+**P1** * Functional * `src/app.js:3306 injectNotesButtons()`, `src/app.js:3548 openExport()`
 
 - **Pre:** A document with notes.
 - **Steps:**
   1. Click the PDF-badge button.
-- **Expect:** A full-screen export view opens with "← Back to document" at the top-left, "Preview" and "⭳ Export PDF" at the top-right, and an "Export annotations" options column. "← Back to document" returns to the shell with the sidebar, tree and notes panel exactly as they were.
+- **Expect:** A full-screen export view opens with "← Back to document" at the top-left, a single "⭳ Export PDF" button at the top-right, and an "Export notes" options column. "← Back to document" returns to the shell with the sidebar, tree and notes panel exactly as they were, and the window title back to what it was.
 - **Watch:** The export view is `position:fixed; z-index:100` — the shell underneath must not scroll while it is open.
 
 ### SHELL-090 - Delete-all-notes with zero notes
@@ -1133,7 +1133,7 @@
 | `.col-resizer` styles `src/styles.css:614-618` | SHELL-072, SHELL-073, SHELL-078 |
 | `#notes` header + `<h2>Notes</h2>` `app.html:89-96` | SHELL-082 |
 | `injectNotesButtons()` src/app.js:2618 | SHELL-082, SHELL-083, SHELL-084 |
-| `#btnExportPdf` + `openExport()` src/app.js:2846 | SHELL-089, SHELL-104 |
+| `#btnExportPdf` + `openExport()` src/app.js:3548 | SHELL-089, SHELL-104 |
 | `#btnClearNotes` + `clearActiveNotes()` src/app.js:2634 | SHELL-090, SHELL-091 |
 | `#btnNotesSearch` / `#ntSearchbar` / `#notesSearchInput` `app.html:93,98-101` | SHELL-092 |
 | `render()` empty states + `#notesCount` src/app.js:2095-2109 | SHELL-093, SHELL-094 |
