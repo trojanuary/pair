@@ -3573,13 +3573,14 @@ function openExport() {
   const appTitle = document.title;
   $('#exBack').onclick = () => { root.classList.add('hidden'); root.innerHTML = ''; pageSize.remove(); document.title = appTitle; };
   // The Mac app saves the PDF itself: through the macOS print dialog the text would become outlines.
-  $('#exPdf').onclick = () => desktop?.exportNotes ? desktop.exportNotes(exState.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' - notes.pdf', exState.size) : window.print();
+  $('#exPdf').onclick = () => desktop?.exportNotes ? desktop.exportNotes(exState.title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + ' - notes.pdf', exState.size) : window.print();
   $('#exSize').onchange = e => { exState.size = e.target.value; setSize(); };
   $$('[data-inc]', view).forEach(c => c.onclick = () => { exState.include[c.dataset.inc] = !exState.include[c.dataset.inc]; c.classList.toggle('on'); buildSheet(); });
   setSize();
   exState.title = activeDoc().name.replace(/\.pdf$/i, ''); exState.words = new Set();
   buildSheet();
   Promise.all([paperTitle(), paperWords()]).then(([title, words]) => {
+    if (!$('#exportView')) return;   // closed meanwhile
     exState.title = title; exState.words = words; document.title = title + ' — notes';   // also the saved PDF's name
     buildSheet();
   });

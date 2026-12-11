@@ -589,6 +589,7 @@ svg{display:block}
 .ex-opts .lbl{font-weight:700;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin:18px 0 8px}
 .ex-chk{display:flex;align-items:center;gap:11px;padding:7px 0;font-weight:500}
 .ex-chk .box{width:22px;height:22px;border-radius:6px;border:1px solid var(--line);display:grid;place-items:center;flex:0 0 auto}
+.ex-chk:not(.on) .box{color:transparent}   /* the tick shows only when on */
 .ex-chk.on .box{background:var(--blue);border-color:var(--blue);color:#fff}
 .ex-chk .ic{color:var(--faint)}
 .ex-preview{overflow:auto;padding:26px}
