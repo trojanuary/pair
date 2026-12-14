@@ -13,9 +13,9 @@ function compatibleBase(value) {
   return url.href.replace(/\/+$/, '');
 }
 
-// Keys are kept in a file only this Mac account can read, not in the keychain. PairedX is not signed
-// with an Apple Developer ID, so macOS treats every update as a new app and asks for the login
-// password before it reads a keychain item; choosing Deny there left saved keys unusable.
+// Keys are kept in a file only this Mac account can read, not in the keychain. Builds before the Developer
+// ID were signed ad hoc, so macOS treated every update as a new app and asked for the login password
+// before it read a keychain item; choosing Deny there left saved keys unusable.
 function providerKeys(filename) {
   async function read() {
     const bytes = await readOptional(filename);

@@ -31,7 +31,7 @@ async function checkForUpdates(fetch, installed, arch, dialog, shell) {
     if (build.url) {
       download = build.url;
       options = { message: 'PairedX build ' + build.number + ' is available.',
-        detail: 'Download it, open it, and move the new PairedX to Applications to replace this one. macOS asks you to confirm the first launch in System Settings → Privacy & Security.',
+        detail: 'Download it, open it, and move the new PairedX to Applications to replace this one.',
         buttons: ['Download', 'Later'], cancelId: 1 };
     } else {
       options = { message: build.current ? 'PairedX is up to date.' : 'There is no downloadable build for this Mac yet.' };
