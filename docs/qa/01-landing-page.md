@@ -189,7 +189,7 @@
 - **Steps:**
   1. Click `"GitHub"`.
 - **Expect:** Label `"GitHub"`; opens `https://github.com/trojanuary/pair` in a new tab, repo root, 200.
-- **Watch:** The repo being renamed or made private — the bare URL appears **3 times** on this page, and the repo path is also inside the Docs, AGPL, Mac download, Intel and first-launch links, so search for `trojanuary/pair` when renaming.
+- **Watch:** The repo being renamed or made private — the bare URL appears **3 times** on this page, and the repo path is also inside the Docs, AGPL, Mac download and Intel links, so search for `trojanuary/pair` when renaming.
 
 ### LAND-016 - Nav link "Privacy" jumps to the chip band
 **P1** * Functional * `index.html:222,330`
@@ -1088,7 +1088,7 @@
 - **Expect:** Exactly `"Don't just read — question it, summarize it, and keep what you learn. Every note stays linked to its source."` — straight apostrophe in `Don't`, em dash, US spelling `summarize`, capped at `max-width:380px`.
 - **Watch:** `summarize` drifting to `summarise`; the meta description at `index.html:7` also uses `summarize`.
 
-### LAND-107 - CTA buttons and the Intel / first-launch note
+### LAND-107 - CTA buttons and the Intel / signing note
 **P0** * Functional * `index.html:643-647`
 
 - **Pre:** CTA panel in view.
@@ -1096,7 +1096,7 @@
   1. Hover and click `"Enter the web app"`.
   2. Go back, then hover and click `"Download for macOS"`, then `"Clone from GitHub"`.
   3. Read the small line under the buttons and click both of its links.
-- **Expect:** Three `.px-btn--lg` buttons in a `flex-wrap:wrap` row, at most 480px wide, with a 12px gap: `"Enter the web app"` and `"Download for macOS"` share the first row and `"Clone from GitHub"` (`.px-btn--onDarkGhost`, fork icon) wraps below it, opening `https://github.com/trojanuary/pair` in a new tab. `"Enter the web app"` is `.px-btn--onDark` → same-tab `/app.html`. `"Download for macOS"` is `.px-btn--onDarkGhost` → downloads `PairedX-mac-arm64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg`. Both labels match their nav counterparts exactly. The line under them reads `"Intel Mac? Download the Intel version."` then, on its own line, `"First launch: allow it in Privacy & Security."`. `"Download the Intel version"` downloads `PairedX-mac-x64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg`; `"allow it in Privacy & Security"` opens `https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time` in a new tab with `rel="noopener noreferrer"`.
+- **Expect:** Three `.px-btn--lg` buttons in a `flex-wrap:wrap` row, at most 480px wide, with a 12px gap: `"Enter the web app"` and `"Download for macOS"` share the first row and `"Clone from GitHub"` (`.px-btn--onDarkGhost`, fork icon) wraps below it, opening `https://github.com/trojanuary/pair` in a new tab. `"Enter the web app"` is `.px-btn--onDark` → same-tab `/app.html`. `"Download for macOS"` is `.px-btn--onDarkGhost` → downloads `PairedX-mac-arm64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg`. Both labels match their nav counterparts exactly. The line under them reads `"Intel Mac? Download the Intel version."` then, on its own line, `"Signed and notarized by Apple."` (plain text, no link). `"Download the Intel version"` downloads `PairedX-mac-x64.dmg` from `https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg`.
 - **Watch:** Unlike the nav, the Mac download here is **never** hidden at small widths — verify at 375px that the buttons stack and the note wraps inside the panel. Above 1040px the first two buttons must stay on one row, and the heading beside them on two lines.
 
 ### LAND-108 - CTA panel styling and sparkle
@@ -1357,7 +1357,7 @@
 | `.btn.primary` / `.btn.ghost` hover `index.html:49-52` | LAND-017, LAND-018, LAND-076, LAND-107 |
 | `.nav-cta .mac-dl` hidden ≤680px `index.html:341` | LAND-019 |
 | `"Enter the web app"` CTA (`index.html:388,644`) | LAND-018, LAND-022, LAND-107, LAND-126, LAND-129 |
-| `"Download for macOS"` + Intel / first-launch note (`index.html:387,645,647`) | LAND-017, LAND-019, LAND-107 |
+| `"Download for macOS"` + Intel / signing note (`index.html:387,645,647`) | LAND-017, LAND-019, LAND-107 |
 | `.hero h1` `index.html:237` | LAND-024, LAND-034, LAND-105 |
 | `.lead-intro` `index.html:239` | LAND-025, LAND-032 |
 | `.hrow` ×4 `index.html:403-406` | LAND-026, LAND-032, LAND-034 |

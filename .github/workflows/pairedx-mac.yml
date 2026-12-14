@@ -22,7 +22,11 @@ defaults:
 jobs:
   build:
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    # Apple's notarization usually answers within minutes, but can take longer.
+    timeout-minutes: 45
+    env:
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,6 +36,28 @@ jobs:
           cache-dependency-path: desktop/macos/package-lock.json
       - run: npm ci
       - run: npm test
+      - name: Load the Developer ID certificate and the notarization key
+        # Secrets are missing in pull requests from forks: those builds stay signed ad hoc.
+        if: env.APPLE_API_KEY_ID != ''
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          echo "$MAC_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain"
+          echo "$APPLE_API_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+          # scripts/package.mjs signs with the Developer ID and notarizes when this is set.
+          echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
       - run: npm run package -- arm64
       - name: Package the same reader for the build Mac
         run: node scripts/package.mjs x64
@@ -39,11 +65,18 @@ jobs:
         with:
           python-version: '3.12'
       - name: Make the DMG installers
-        # A window with PairedX, an arrow to Applications and the first-launch steps (dmg/settings.py).
+        # A window with PairedX and an arrow to Applications (dmg/settings.py). With the Developer ID
+        # loaded, each DMG is signed, notarized and stapled too, so it opens without a warning.
         run: |
           python -m pip install dmgbuild==2.0.0
           for arch in arm64 x64; do
-            dmgbuild -s dmg/settings.py -D app=dist/PairedX-darwin-$arch/PairedX.app PairedX dist/PairedX-mac-$arch.dmg
+            dmg=dist/PairedX-mac-$arch.dmg
+            dmgbuild -s dmg/settings.py -D app=dist/PairedX-darwin-$arch/PairedX.app PairedX "$dmg"
+            if [ -n "$APPLE_API_KEY_PATH" ]; then
+              codesign --sign "Developer ID Application" --timestamp "$dmg"
+              xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+              xcrun stapler staple "$dmg"
+            fi
           done
       - run: node test/app.mjs write
         env:
@@ -135,18 +168,16 @@ jobs:
           # A picture of the installer window for review. Some runners can't capture the screen.
           mkdir -p dist/proof && open /Volumes/PairedX && sleep 4 && screencapture -x dist/proof/DMG-window.png || echo "::warning::Could not capture the DMG window"
           hdiutil detach -force /Volumes/PairedX
-      - name: Check that Gatekeeper blocks a downloaded copy, as the Mac guide says
-        # The app is signed ad hoc, not with an Apple Developer ID, so macOS refuses the first launch
-        # of a downloaded copy until the person allows it in System Settings → Privacy & Security.
-        # spctl gives the verdict macOS applies at that first launch. Once the app is signed with a
-        # Developer ID and notarized, this step fails: remove the Gatekeeper steps from the guides.
+      - name: Check that Gatekeeper accepts the app and the DMG, with the notarization stapled
+        # spctl gives the verdict macOS applies at the first launch of a downloaded copy. A build from
+        # a fork's pull request has no signing secrets, so it is signed ad hoc and fails here.
         run: |
           spctl --status
           codesign --verify --deep --strict dist/PairedX.app
-          if spctl --assess --type execute --verbose=4 dist/PairedX.app; then
-            echo "::error::Gatekeeper accepted the app. Update the Gatekeeper steps in README.md and desktop/macos/README.md."
-            exit 1
-          fi
+          spctl --assess --type execute --verbose=4 dist/PairedX.app
+          spctl --assess --type open --context context:primary-signature --verbose=4 dist/PairedX-mac-arm64.dmg
+          xcrun stapler validate dist/PairedX.app
+          xcrun stapler validate dist/PairedX-mac-arm64.dmg
       - name: Reopen the transferred paper and verify saving, scrolling, and sharing on Apple silicon
         run: |
           node test/app.mjs read
@@ -155,8 +186,8 @@ jobs:
         env:
           PAIREDX_EXECUTABLE: ${{ github.workspace }}/desktop/macos/dist/PairedX.app/Contents/MacOS/PairedX
       - name: Check that PairedX never used the keychain, so macOS never asks for the login password
-        # The app is signed ad hoc, so after each update macOS would ask for the login password before
-        # PairedX could read its keychain item. Keys are kept in a private file instead (providers.cjs).
+        # Keys are kept in a private file (providers.cjs). Builds before the Developer ID were signed ad
+        # hoc, and macOS would have asked for the login password after each update to read a keychain item.
         run: |
           if security find-generic-password -s "PairedX Safe Storage" > /dev/null 2>&1; then
             echo "::error::PairedX created a keychain item. People would be asked for their login password after updates."
@@ -198,5 +229,5 @@ jobs:
             # The ZIPs are for the update check in builds that came before the DMG.
             gh release create "$TAG" PairedX-mac-*.dmg PairedX-mac-*.zip --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --title "PairedX for Mac, build ${{ github.run_number }}" \
-              --notes "Download PairedX-mac-arm64.dmg for an Apple silicon (M-series) Mac or PairedX-mac-x64.dmg for an Intel Mac. Open it and drag PairedX to Applications. The app is not signed with an Apple Developer ID yet, so macOS asks you to allow the first launch: see the Mac guide at https://github.com/trojanuary/pair/blob/main/desktop/macos/README.md#open-pairedx-the-first-time. Built and tested by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+              --notes "Download PairedX-mac-arm64.dmg for an Apple silicon (M-series) Mac or PairedX-mac-x64.dmg for an Intel Mac. Open it and drag PairedX to Applications. The app is signed with an Apple Developer ID and notarized by Apple. Built and tested by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           fi

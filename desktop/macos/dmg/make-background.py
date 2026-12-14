@@ -1,4 +1,4 @@
-"""Draws the DMG window background: an arrow from PairedX to Applications, and the first-launch steps.
+"""Draws the DMG window background: an arrow from PairedX to Applications, and a title.
 
 Run it after changing the text: python3 dmg/make-background.py (needs Pillow, fontTools and brotli).
 It writes background.png and background@2x.png next to this file. settings.py places the icons.
@@ -41,14 +41,9 @@ def draw(scale):
 
     title = font("SourceSerif4-latin.woff2", 24 * scale, 500, 24)   # weight, optical size
     body = font("PublicSans-latin.woff2", 13 * scale, 400)
-    strong = font("PublicSans-latin.woff2", 13 * scale, 600)
     centre = WIDTH * scale / 2
     pen.text((centre, 270 * scale), "Drag PairedX to Applications", font=title, fill=INK, anchor="mm")
-    pen.line(s(WIDTH / 2 - 150, 296, WIDTH / 2 + 150, 296), fill="#DCDFDB", width=scale)
-    pen.text((centre, 318 * scale), "Opening it the first time", font=strong, fill=INK, anchor="mm")
-    for line, text in enumerate(("If macOS says it could not verify PairedX, click Done.",
-                                 "Then open System Settings > Privacy & Security and click Open Anyway.")):
-        pen.text((centre, (338 + line * 19) * scale), text, font=body, fill=MUTED, anchor="mm")
+    pen.text((centre, 302 * scale), "Then open it from Applications or Launchpad.", font=body, fill=MUTED, anchor="mm")
     return image
 
 

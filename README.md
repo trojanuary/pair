@@ -4,7 +4,7 @@
 
 **▶ Try the web app: [pairedx.com](https://pairedx.com)** — no signup, no install. Choose **Enter the web app** to load the bundled *BERT* sample paper (Devlin et al., 2019, [CC BY 4.0](https://aclanthology.org/N19-1423/)), or drop in your own PDF. · **[See every feature →](https://pairedx.com/features.html)**
 
-**⬇ Download for macOS: [PairedX for Apple silicon (M-series)](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg)** — read and annotate offline, and save your notes directly in the PDF. On an Intel Mac, download the [Intel version](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg) instead. macOS blocks the first launch until you click **Open Anyway** in **System Settings → Privacy & Security** ([first-launch steps](#pairedx-for-mac)).
+**⬇ Download for macOS: [PairedX for Apple silicon (M-series)](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg)** — read and annotate offline, and save your notes directly in the PDF. On an Intel Mac, download the [Intel version](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg) instead. The app is signed with an Apple Developer ID and notarized by Apple, so it opens like any other Mac app.
 
 <div align="center"><a href="https://pairedx.com/app"><img src="docs/screenshots/pairedx-walkthrough.gif" alt="PairedX walkthrough — highlight a passage, ask the AI, and the answer stays pinned to the source with a connector line" width="740"></a></div>
 
@@ -88,7 +88,7 @@ Any one of these exists somewhere — having them **together** is the wedge. (We
 
 Download [PairedX for Apple silicon](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg) (M-series Macs) or [for Intel](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg). **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the downloaded file and drag **PairedX** to **Applications**.
 
-**The first time you open it**, macOS blocks it, because the app is not yet signed with an Apple Developer ID. Click **Done**, then open **Apple menu → System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the PairedX message. Enter your Mac password and confirm with **Open Anyway**. You need to do this once for each new download, within about an hour of the first attempt. See [Apple’s guide](https://support.apple.com/102445).
+The app is signed with an Apple Developer ID and notarized by Apple. The first time you open it, macOS asks once whether to open an app downloaded from the internet: click **Open**.
 
 Reading, highlighting, screenshots, English OCR and saving work offline. To use AI, enter your own OpenRouter key in **PairedX → Settings… → AI & Tools**. You can also configure a compatible provider. The Mac app sends AI requests directly to the provider you choose. **PairedX → Check for Updates…** checks the releases on GitHub on demand.
 
@@ -191,7 +191,7 @@ make_sample_pdf.py    # generates the sample paper
 - **Your library stays local.** The web reader stores papers and notes in your browser and any notes folder you choose. The Mac app keeps a local working copy and writes annotations into the PDF when you save.
 - **Notes stay local until you ask the AI.** Plain notes never leave your device, even ones phrased as questions. Only **Ask AI**, the document question box, a screenshot capture, or an `@ai` mention sends your question *plus the passage or figure you selected* to your model provider. For a harder question the agent may also send text from other pages. The website uses its `/api` proxy, which doesn't store requests. The Mac app connects directly to your provider with your own key. The provider processes requests under its own policy — on OpenRouter you can tighten data retention in your account settings.
 - **Web search is off by default.** Turn on **Settings → AI & Tools → Allow external web search** to let the model search the web while it answers.
-- **Personal keys** stay in browser storage on the web and are sent per request as an override. On Mac, they stay in a file only your account can read. The app doesn't use the Keychain: it isn't signed with an Apple Developer ID, so macOS would ask for your login password after every update. Exported PDFs and shared HTML omit provider keys.
+- **Personal keys** stay in browser storage on the web and are sent per request as an override. On Mac, they stay in a file only your account can read. The app doesn't use the Keychain, so macOS never asks for your login password to read a key. Exported PDFs and shared HTML omit provider keys.
 - **Website analytics** use cookieless Vercel Web Analytics. The Mac reader runs offline until you request AI or check GitHub for updates.
 
 ## Security

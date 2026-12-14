@@ -1,16 +1,10 @@
 # PairedX for Mac
 
-Download [PairedX for Apple silicon](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg) (M-series Macs) or [for Intel](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg). **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the downloaded file and drag **PairedX** to **Applications**. The window also shows the first-launch steps below.
+Download [PairedX for Apple silicon](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-arm64.dmg) (M-series Macs) or [for Intel](https://github.com/trojanuary/pair/releases/latest/download/PairedX-mac-x64.dmg). **Apple menu → About This Mac** shows your chip. No GitHub account is needed. Open the downloaded file and drag **PairedX** to **Applications**.
 
 ## Open PairedX the first time
 
-PairedX is not yet signed with an Apple Developer ID, so macOS blocks the first launch of a downloaded copy with a message that Apple could not verify it.
-
-1. Double-click **PairedX** in Applications. When macOS says it was not opened, click **Done**.
-2. Open **Apple menu → System Settings → Privacy & Security** and scroll down to **Security**.
-3. Next to the message about PairedX, click **Open Anyway**. Enter your Mac password, then click **Open Anyway** again.
-
-The button appears for about an hour after the blocked attempt. Repeat these steps after you download a new version. Apple explains the check in [Safely open apps on your Mac](https://support.apple.com/102445). Each release links to the GitHub Actions run that built and tested it from this repository.
+PairedX is signed with an Apple Developer ID and notarized by Apple. The first time you open it, macOS asks once whether to open an app downloaded from the internet: click **Open**. Each release links to the GitHub Actions run that built and tested it from this repository.
 
 Open a PDF from Finder, the sidebar, or **File → Open…**. Use **⌘S** or **Save PDF with notes** in the sidebar to save the paper and its notes together. **⇧⌘S** saves a copy. The bundled BERT sample asks for a destination on its first save.
 
@@ -26,7 +20,7 @@ Your Mac sends AI requests directly to OpenRouter using your key. Depending on w
 
 Saved keys stay on the Mac, in a file only your account can read (`provider-keys.json` in PairedX's Application Support folder). Clear a key field and save to remove it. The reader shows a masked placeholder for a stored key.
 
-Choose **PairedX → Check for Updates…** to look up the newest release on GitHub. If one is available, **Download** fetches the installer for your Mac. Drag the new PairedX to Applications to replace the old one, and allow the first launch as described above. Checking is manual. GitHub receives a request for the release list without your paper, notes or provider key.
+Choose **PairedX → Check for Updates…** to look up the newest release on GitHub. If one is available, **Download** fetches the installer for your Mac. Drag the new PairedX to Applications to replace the old one. Checking is manual. GitHub receives a request for the release list without your paper, notes or provider key.
 
 ## Run locally
 
@@ -48,7 +42,7 @@ Run this command on a Mac.
 npm run package
 ```
 
-The output is `dist/PairedX-darwin-<arch>/PairedX.app` and `dist/PairedX-mac-<arch>.zip`. The architecture defaults to the build Mac. Pass `-- arm64` or `-- x64` to choose it explicitly. The script signs development builds ad hoc. Public distribution needs a Developer ID signature and Apple notarization.
+The output is `dist/PairedX-darwin-<arch>/PairedX.app` and `dist/PairedX-mac-<arch>.zip`. The architecture defaults to the build Mac. Pass `-- arm64` or `-- x64` to choose it explicitly. On your Mac the script signs the app ad hoc, which is enough for testing. GitHub Actions signs release builds with the Developer ID, then has Apple notarize the app and the DMGs. It reads the certificate and an App Store Connect API key from the repository secrets `MAC_CERT_P12` (the `.p12`, base64), `MAC_CERT_PASSWORD`, `APPLE_API_KEY` (the `.p8` text), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` and `APPLE_TEAM_ID`.
 
 ## How saving works
 
@@ -77,4 +71,4 @@ node test/app.mjs review
 
 The first command checks PDF structure and on-disk saves. The app test drives Electron with Playwright. It opens the BERT paper, creates a highlight, a conversation with a deterministic AI response, and a figure capture, then saves and opens the PDF under another name with a fresh profile. The test also renders math in the saved answer and runs OCR on a new scanned page with external networking blocked. Set `PAIREDX_EXECUTABLE` to the packaged executable to test a built app.
 
-GitHub Actions builds and signs the Apple silicon app on an Intel Mac and exercises the same reader in a native Intel build. A second Mac installs the Apple silicon app from its DMG, reopens the first Mac’s annotated PDF, and tests scrolling and HTML export. The run provides Apple silicon and Intel DMGs and ZIPs, annotated PDFs, and screenshots. Both architectures exercise personal-key AI flows with a simulated OpenRouter response, and the Intel runner checks the saved comments in Apple Preview and PDFKit. The Apple silicon runner also confirms that Gatekeeper blocks a downloaded copy, as described above. After both Macs pass on `main`, the workflow publishes the DMGs and ZIPs as release `mac-build-<run number>`, which **Check for Updates…** reads. The ZIPs serve the update check in builds that came before the DMG.
+GitHub Actions builds and signs the Apple silicon app on an Intel Mac and exercises the same reader in a native Intel build. A second Mac installs the Apple silicon app from its DMG, reopens the first Mac’s annotated PDF, and tests scrolling and HTML export. The run provides Apple silicon and Intel DMGs and ZIPs, annotated PDFs, and screenshots. Both architectures exercise personal-key AI flows with a simulated OpenRouter response, and the Intel runner checks the saved comments in Apple Preview and PDFKit. The Apple silicon runner also confirms that Gatekeeper accepts the installed app and the DMG, and that Apple's notarization ticket is stapled to both. After both Macs pass on `main`, the workflow publishes the DMGs and ZIPs as release `mac-build-<run number>`, which **Check for Updates…** reads. The ZIPs serve the update check in builds that came before the DMG.
